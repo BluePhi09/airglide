@@ -559,7 +559,7 @@ enum ReviewPolicy {
             return .allow(notice: nil)
         case .bar, .donut, .document, .reveal:
             // Local file creation / export / Finder reveal:
-            // Show transient safety-check shield (SD-40) when automatic or local tools, or require review when manual.
+            // Show transient safety-check shield when automatic or local tools, or require review when manual.
             let changeDescription: String
             switch command.action {
             case .bar:
@@ -856,7 +856,7 @@ final class ReviewGate: ObservableObject {
 
         switch input {
         case .pointerHover:
-            // SD-69: Pointer passing over Approve or Dismiss never counts as approval.
+            // Pointer passing over Approve or Dismiss never counts as approval.
             return false
 
         case .explicitApprove(let source):

@@ -4,7 +4,7 @@ import XCTest
 
 final class Interruptions: XCTestCase {
 
-    // MARK: - SD-07 · Parsing, Double Escape, Human Takeover, Late Model Result
+    // MARK: - Parsing, Double Escape, Human Takeover, Late Model Result
 
     func testInterruptionParsingAndFalsePositiveGuards() {
         XCTAssertEqual(Interruption.parse("Can we hang up and end the call?"), .endVoice)
@@ -163,7 +163,7 @@ final class Interruptions: XCTestCase {
         XCTAssertFalse(guarder.isCurrent(token2))
     }
 
-    // MARK: - SD-48 · Connection Loss, Stalled Feedback, Offline Stop, Duplicate Suppression
+    // MARK: - Connection Loss, Stalled Feedback, Offline Stop, Duplicate Suppression
 
     @MainActor
     func testSlowConnectionBelowTaskAndReconnectingReplacesPrimary() {
@@ -262,7 +262,7 @@ final class Interruptions: XCTestCase {
         )
     }
 
-    // MARK: - SD-60 · Reconnection and Context Repair
+    // MARK: - Reconnection and Context Repair
 
     @MainActor
     func testContextRepairRecordsUncertaintyAndRequiresDuplicateCheck() {
@@ -313,7 +313,7 @@ final class Interruptions: XCTestCase {
         XCTAssertTrue(fullStop.fullyStopped)
     }
 
-    // MARK: - SD-70 · Distinguishing Aborted, Blocked, Timed Out, Changed Target, Retries
+    // MARK: - Distinguishing Aborted, Blocked, Timed Out, Changed Target, Retries
 
     func testRecoveryPolicyClassifiesAndDecidesAcrossOutcomes() {
         let policy = RecoveryPolicy(maxRetries: 2, baseBackoff: 0.5, maxBackoff: 4.0)

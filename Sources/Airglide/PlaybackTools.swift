@@ -49,7 +49,7 @@ enum PlaybackCommand: Equatable, Sendable {
             }
         }
 
-        // SD-27: Named playlists
+        // Named playlists
         if let groups = capture(lower, pattern: #"^(?:(?:please|can you|could you) )?(?:start|play) (?:my )?(.+?) playlist$"#),
            let name = groups.first?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return .startPlaylist(name)
@@ -59,7 +59,7 @@ enum PlaybackCommand: Equatable, Sendable {
             return .startPlaylist(name)
         }
 
-        // SD-27 / SD-63: Explicit playback transport & audio controls
+        // Explicit playback transport & audio controls
         let pausePhrases: Set<String> = [
             "pause playback", "pause the player", "pause player", "pause music",
             "pause the video", "pause video", "pause the clip", "pause clip",
@@ -92,7 +92,7 @@ enum PlaybackCommand: Equatable, Sendable {
             return .inspectPlaybackState
         }
 
-        // SD-33: Explicit local media discovery & selection
+        // Explicit local media discovery & selection
         if let groups = capture(normalized, pattern: #"(?i)^(?:find|search|locate) local (?:media|videos?) (?:for )?(.+?) in (.+)$"#),
            groups.count == 2 {
             let query = groups[0].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -115,7 +115,7 @@ enum PlaybackCommand: Equatable, Sendable {
             if !path.isEmpty { return .selectLocalMedia(path: path) }
         }
 
-        // SD-33: Interval inspection & seeking
+        // Interval inspection & seeking
         if let groups = capture(lower, pattern: #"^inspect video interval ([0-9]+(?::[0-9]{2})?(?:\.[0-9]+)?) to ([0-9]+(?::[0-9]{2})?(?:\.[0-9]+)?)$"#),
            groups.count == 2,
            let start = parseTimestamp(groups[0]), let end = parseTimestamp(groups[1]) {
@@ -126,7 +126,7 @@ enum PlaybackCommand: Equatable, Sendable {
             return .seekVideo(seconds: seconds, pause: lower.contains("pause"))
         }
 
-        // SD-33: Semantic video search & refinement ("No, pause it when he's on stage")
+        // Semantic video search & refinement ("No, pause it when he's on stage")
         if isRefinementPause {
             if let groups = capture(lower, pattern: #"^no,? pause (?:it |the video )?when (.+)$"#),
                let criteria = groups.first {
@@ -145,7 +145,7 @@ enum PlaybackCommand: Equatable, Sendable {
             return .closePlayer
         }
 
-        // SD-56: Browser music, keys, audio sharing, MIDI
+        // Browser music, keys, audio sharing, MIDI
         if ["can you hit a few keys", "could you hit a few keys", "hit a few keys", "please hit a few keys"].contains(lower) {
             return .hitKeys(["C4", "E4", "G4"])
         }
@@ -172,7 +172,7 @@ enum PlaybackCommand: Equatable, Sendable {
             return .restoreMIDIPermission
         }
 
-        // SD-57: Visual clues, search & controlled practice
+        // Visual clues, search & controlled practice
         if ["can you play and win the game", "could you play and win the game", "play and win the game"].contains(lower) {
             return .playAndWinGame
         }
@@ -190,7 +190,7 @@ enum PlaybackCommand: Equatable, Sendable {
             return .checkToolSwitches
         }
 
-        // SD-63: Playback analysis with field markings
+        // Playback analysis with field markings
         if let groups = capture(normalized, pattern: #"(?i)^annotate paused frame:\s*(.+)$"#),
            let text = groups.first?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             return .addFieldMarking(kind: "text", detail: text)
@@ -499,7 +499,7 @@ final class PlaybackTools {
         return result
     }
 
-    // MARK: - SD-27: Music and playback state
+    // MARK: - Music and playback state
 
     func startPlaylist(_ name: String, display: Desktop? = nil) async throws -> PlaybackTrackState {
         let initial = display.map { targetGuard.currentContext(display: $0) }
@@ -596,7 +596,7 @@ final class PlaybackTools {
         audioChannels
     }
 
-    // MARK: - SD-33: Local file discovery and semantic video search
+    // MARK: - Local file discovery and semantic video search
 
     @discardableResult
     func authorizeLocalMedia(_ url: URL) throws -> URL {
@@ -736,7 +736,7 @@ final class PlaybackTools {
         setAudioChannel(.playerPlayback, isActive: false, isMuted: false, hasAudioTrack: false, detail: "Player closed")
     }
 
-    // MARK: - SD-56: Browser music and sharing audio
+    // MARK: - Browser music and sharing audio
 
     @discardableResult
     func beginInstrumentSession(
@@ -865,7 +865,7 @@ final class PlaybackTools {
         return "Audio routing: browserAudible=\(browserAudible), systemOutput=\(systemAudible), incomingMic=\(micActive), sharedAudio=\(shared), midiPermission=\(midi)."
     }
 
-    // MARK: - SD-57: Visual clues, search and game score
+    // MARK: - Visual clues, search and game score
 
     func recordToolSwitch(_ record: ToolSwitchRecord) {
         toolSwitches.append(record)
@@ -945,7 +945,7 @@ final class PlaybackTools {
         return VisualClueComparison(visualOnly: noSearch, withSearch: withSearch)
     }
 
-    // MARK: - SD-63: Playback analysis with field markings
+    // MARK: - Playback analysis with field markings
 
     func muteBroadcast(display: Desktop? = nil) async throws -> PlaybackTrackState {
         try await setMuted(true, display: display)

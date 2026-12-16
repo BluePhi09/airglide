@@ -414,7 +414,7 @@ final class SideDeskTests: XCTestCase {
     }
 
     @MainActor
-    func testSD68DelayedSpokenHandoffComparedWithDedicatedStop() {
+    func testDelayedSpokenHandoffComparedWithDedicatedStop() {
         let clock = VirtualClock()
         let control = HumanControlCoordinator(clock: { clock.now }, secureInputCheck: { false })
         let workerID = UUID()

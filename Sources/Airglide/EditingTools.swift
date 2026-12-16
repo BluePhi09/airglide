@@ -334,7 +334,7 @@ final class EditingTools {
             }
         }
 
-        // 1. Shortcuts workflow (SD-52)
+        // 1. Shortcuts workflow
         if lower.contains("shortcut") {
             if lower.contains("list shortcut") || lower == "list shortcuts" {
                 return .shortcutList
@@ -356,7 +356,7 @@ final class EditingTools {
             }
         }
 
-        // 2. Photo editing (SD-64)
+        // 2. Photo editing
         if lower.contains("photo") || lower.contains("image") || lower.contains("online editor") || lower.contains("overexpos") || lower.contains("layer") {
             if let path = extractFilePath(from: trimmed),
                lower.contains("edit") || lower.contains("open") || lower.contains("photo") || lower.contains("image") {
@@ -386,7 +386,7 @@ final class EditingTools {
             }
         }
 
-        // 3. Shader iteration (SD-31)
+        // 3. Shader iteration
         if lower.contains("shader") || lower.contains("rotate across") || lower.contains("two-by-two grid") || lower.contains("2x2 grid") || lower.contains("reds and blues") {
             if lower.contains("open the shader") || lower == "open shader" || lower == "open shader tool" {
                 return .shaderOpen
@@ -418,7 +418,7 @@ final class EditingTools {
             }
         }
 
-        // 4. Vector clock & timed repeated edits (SD-34, SD-36)
+        // 4. Vector clock & timed repeated edits
         if lower.contains("clock") || lower.contains("square document") || lower.contains("make a square") || lower.contains("fine ticks") || lower.contains("seconds hand") {
             if lower.contains("square") && (lower.contains("document") || lower.contains("make a square") || lower.contains("new square")) {
                 return .vectorNewSquare(extractFirstPositiveNumber(from: lower))
@@ -461,7 +461,7 @@ final class EditingTools {
             return .undoActive
         }
 
-        // 7. Movie edits (SD-41, SD-42)
+        // 7. Movie edits
         let edits = MovieEdit.parseSequence(trimmed, last: lastMovieAdjustment)
         if !edits.isEmpty {
             return .movieEdits(edits)

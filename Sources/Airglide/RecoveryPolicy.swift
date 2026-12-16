@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - SD-48 · Connection loss and stalled feedback
+// MARK: - Connection loss and stalled feedback
 
 enum ConnectionPlacement: Equatable, Sendable {
     case none
@@ -262,7 +262,7 @@ final class DuplicateActionGuard {
     }
 }
 
-// MARK: - SD-60 · Reconnection and context repair
+// MARK: - Reconnection and context repair
 
 struct ContextCheckReply: Equatable, Sendable {
     let text: String
@@ -401,7 +401,7 @@ final class ContextRepairTracker {
     }
 }
 
-// MARK: - SD-70 · Distinguishing aborted, blocked and timed-out outcomes
+// MARK: - Distinguishing aborted, blocked and timed-out outcomes
 
 enum OutcomeSource: String, Equatable, Sendable {
     case user

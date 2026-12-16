@@ -195,7 +195,7 @@ struct NativeControl: @unchecked Sendable {
         return (snapshot, outcome.controls)
     }
 
-    /// Resolves a natural-language target query (named click, ordinal SD-11, or locate SD-66) on the live desktop.
+    /// Resolves a natural-language target query (named click, ordinal, or locate) on the live desktop.
     @MainActor
     static func resolve(
         _ prompt: String,

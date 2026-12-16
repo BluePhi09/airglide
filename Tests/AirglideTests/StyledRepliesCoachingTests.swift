@@ -2,7 +2,7 @@ import XCTest
 @testable import Airglide
 
 final class StyledRepliesCoachingTests: XCTestCase {
-    func testSD09OnScreenAnswersSizingRepositionAndDismissal() throws {
+    func testOnScreenAnswersSizingRepositionAndDismissal() throws {
         let reply = Reply(text: "Yes, I can hear you")
         let redAction = try XCTUnwrap(reply.edit("Write that in red"))
         let red = reply.styled(try XCTUnwrap(redAction.style))
@@ -41,7 +41,7 @@ final class StyledRepliesCoachingTests: XCTestCase {
     }
 
     @MainActor
-    func testSD10ContextualCoachingAnchoredArrowAndGreenBackground() throws {
+    func testContextualCoachingAnchoredArrowAndGreenBackground() throws {
         let store = AnnotationStore()
         let display = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let toolFrame = CGRect(x: 18, y: 210, width: 32, height: 32)
@@ -81,7 +81,7 @@ final class StyledRepliesCoachingTests: XCTestCase {
         XCTAssertNil(store.applyLocalEdit("open the layers panel"))
         XCTAssertEqual(store.annotations.first?.style.fill, 0xFFFFFF)
 
-        // Exact SD-10 follow-up trigger
+        // Exact follow-up trigger
         let edit = try XCTUnwrap(store.applyLocalEdit("change the background of the text to green"))
         guard case let .restyled(id, updated) = edit else {
             return XCTFail("Expected restyled result, got \(edit)")
@@ -97,7 +97,7 @@ final class StyledRepliesCoachingTests: XCTestCase {
     }
 
     @MainActor
-    func testSD10ChangedTargetMovedControlAndDeniedAccess() {
+    func testChangedTargetMovedControlAndDeniedAccess() {
         let store = AnnotationStore()
         let display = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let initial = ControlAnchor(
@@ -157,7 +157,7 @@ final class StyledRepliesCoachingTests: XCTestCase {
     }
 
     @MainActor
-    func testSD35VisualDesignProposalLiveChecklistAndRecovery() {
+    func testVisualDesignProposalLiveChecklistAndRecovery() {
         let store = AnnotationStore()
         let sketch: [AnnotationShape] = [
             AnnotationShape(geometry: .circle(center: CGPoint(x: 0.78, y: 0.35), radius: 0.08), stroke: "black", lineWidth: 3, stage: 0),
@@ -218,7 +218,7 @@ final class StyledRepliesCoachingTests: XCTestCase {
     }
 
     @MainActor
-    func testSD47MandarinAnnotationsStagedDrawingResizeOcclusionAndClearScreen() throws {
+    func testMandarinAnnotationsStagedDrawingResizeOcclusionAndClearScreen() throws {
         let store = AnnotationStore()
         let screen = CGSize(width: 1440, height: 900)
 

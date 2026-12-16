@@ -465,7 +465,7 @@ final class WorkerCoordinator: ObservableObject {
         overviewNote = note
     }
 
-    // Clearing the on-screen overview note never cancels or stops active workers (SD-55).
+    // Clearing the on-screen overview note never cancels or stops active workers.
     func clearOverviewNote() {
         overviewNote = nil
     }

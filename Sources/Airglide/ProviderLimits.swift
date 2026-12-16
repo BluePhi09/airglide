@@ -543,7 +543,7 @@ final class UsageAllowanceTracker: ObservableObject {
         let percent = snapshot.usagePercent
         let bucket = snapshot.bucket
 
-        // 100% reached: differentiate credit availability vs out-of-usage (SD-39).
+        // 100% reached: differentiate credit availability vs out-of-usage.
         if percent >= 100 {
             switch snapshot.creditState {
             case .none, .exhausted:

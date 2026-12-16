@@ -1194,7 +1194,7 @@ enum ProviderCatalog {
     }
 }
 
-/// Coordinates async provider discovery and probing for UI views (N02), canceling stale requests
+/// Coordinates async provider discovery and probing for UI views, canceling stale requests
 /// whenever the user switches providers, endpoints, or keys during a slow request.
 @MainActor
 final class ProviderDiscoveryController: ObservableObject {

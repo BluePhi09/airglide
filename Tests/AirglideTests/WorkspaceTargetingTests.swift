@@ -165,7 +165,7 @@ final class WorkspaceTargetingTests: XCTestCase {
         XCTAssertEqual(AppTarget.resolveResult("Open the shader tool", catalog: catalog).target?.bundle, "dev.example.ShaderTool")
         XCTAssertEqual(AppTarget.resolveResult("Hey Airglide, open Text Edit app please", catalog: catalog).target?.bundle, "com.apple.TextEdit")
 
-        // SD-12 web destination
+        // Web destination
         if case let .webDestination(web) = AppTarget.resolveResult("Can you go to 2048?", catalog: catalog) {
             XCTAssertEqual(web.host, "play2048.co")
             XCTAssertEqual(web.expectedTitle, "2048")
@@ -260,7 +260,7 @@ final class WorkspaceTargetingTests: XCTestCase {
 
     @MainActor
     func testSlowLaunchAndLoadingToUsableVerification() async throws {
-        // SD-49: Photo Booth cold launch -> launching -> dark camera preview -> live usable preview
+        // Photo Booth cold launch -> launching -> dark camera preview -> live usable preview
         let target = AppTarget(name: "Photo Booth", bundle: "com.apple.PhotoBooth",
                                url: URL(fileURLWithPath: "/System/Applications/Photo Booth.app"))
         let launching = RunningAppHandle(pid: 77, bundle: target.bundle, localizedName: "Photo Booth",
@@ -289,7 +289,7 @@ final class WorkspaceTargetingTests: XCTestCase {
 
     @MainActor
     func testBrowserExistingTabMismatchVersusMatchingTab() async throws {
-        // SD-12: Distinguish existing unrelated tab, loading screen, and playable 2048 board
+        // Distinguish existing unrelated tab, loading screen, and playable 2048 board
         let chrome = AppTarget(name: "Google Chrome", bundle: "com.google.Chrome",
                                url: URL(fileURLWithPath: "/Applications/Google Chrome.app"))
         let handle = RunningAppHandle(pid: 202, bundle: chrome.bundle, localizedName: "Google Chrome",
@@ -320,7 +320,7 @@ final class WorkspaceTargetingTests: XCTestCase {
 
     @MainActor
     func testWrongAppRecoveryAndSeparateEvidenceWithInFlightRepeat() async throws {
-        // SD-49: Photos is in front when user asks for Photo Booth, user repeats "Photo Booth" while launching.
+        // Photos is in front when user asks for Photo Booth, user repeats "Photo Booth" while launching.
         let photoBooth = AppTarget(name: "Photo Booth", bundle: "com.apple.PhotoBooth",
                                    url: URL(fileURLWithPath: "/System/Applications/Photo Booth.app"))
         let photosWin = WindowState(pid: 101, id: 5, bounds: CGRect(x: 40, y: 40, width: 1000, height: 700), title: "Library")

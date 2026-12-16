@@ -72,7 +72,7 @@ final class WorkerStateTests: XCTestCase {
     }
 
     @MainActor
-    func testFocusModeAndForegroundChangeTracking_SD13() {
+    func testFocusModeAndForegroundChangeTracking() {
         let coordinator = WorkerCoordinator()
         coordinator.focusMode = .keepFocusInAirglide
 
@@ -122,7 +122,7 @@ final class WorkerStateTests: XCTestCase {
     }
 
     @MainActor
-    func testSteeringSecondTaskAndCancellationIsolation_SD50() {
+    func testSteeringSecondTaskAndCancellationIsolation() {
         let coordinator = WorkerCoordinator()
         let lane = WorkLane()
         let t0 = Date(timeIntervalSince1970: 1_000)
@@ -183,7 +183,7 @@ final class WorkerStateTests: XCTestCase {
     }
 
     @MainActor
-    func testListingCurrentPendingAndHistoricalWork_SD55() {
+    func testListingCurrentPendingAndHistoricalWork() {
         let coordinator = WorkerCoordinator()
         let t0 = Date(timeIntervalSince1970: 2_000)
 

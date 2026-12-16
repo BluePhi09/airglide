@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-// MARK: - Review & Intent Descriptors (N15 coordination surface)
+// MARK: - Review & Intent Descriptors
 
 enum ProductivityDomain: String, Codable, Equatable, Sendable {
     case mailDraft
@@ -89,7 +89,7 @@ final class MacProductivityHost: ProductivityHost {
     }
 }
 
-// MARK: - SD-22 & SD-23 · Mail Contacts, Drafts & Rich Text
+// MARK: - Mail Contacts, Drafts & Rich Text
 
 struct MailContact: Codable, Equatable, Sendable {
     let name: String
@@ -242,7 +242,7 @@ struct EmailDraft: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - SD-25 · Calendar Reading & Rescheduling
+// MARK: - Calendar Reading & Rescheduling
 
 enum WeekdayColumn: Int, Codable, CaseIterable, Comparable, Sendable {
     case monday = 1
@@ -328,7 +328,7 @@ struct CalendarMoveReceipt: Codable, Equatable, Sendable {
     let persistedPath: String?
 }
 
-// MARK: - SD-26 · Recipe Extraction & Order Review
+// MARK: - Recipe Extraction & Order Review
 
 struct IngredientItem: Codable, Equatable, Sendable {
     let quantity: String?
@@ -362,7 +362,7 @@ struct OrderReviewState: Codable, Equatable, Sendable {
     let reviewFilePath: String?
 }
 
-// MARK: - SD-28 · Local Inbox Triage & Link Navigation
+// MARK: - Local Inbox Triage & Link Navigation
 
 struct InboxMessage: Codable, Equatable, Sendable {
     let id: String
@@ -383,7 +383,7 @@ struct InboxTriageResult: Codable, Equatable, Sendable {
     let summaryBlocks: [String]
 }
 
-// MARK: - SD-45 · Browser Tabs, Analytics CSV Transfer & Social Draft
+// MARK: - Browser Tabs, Analytics CSV Transfer & Social Draft
 
 struct BrowserTab: Codable, Equatable, Sendable {
     let id: String

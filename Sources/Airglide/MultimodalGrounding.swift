@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-// MARK: - SD-18: Audio, visual and deictic signals
+// MARK: - Audio, visual and deictic signals
 
 enum SpatialSlot: String, Codable, Hashable, CaseIterable, Sendable {
     case left
@@ -326,7 +326,7 @@ final class SceneGrounding {
     }
 }
 
-// MARK: - SD-20: Conditional photo, score and winning move
+// MARK: - Conditional photo, score and winning move
 
 enum RPSMove: String, Codable, CaseIterable, Hashable, Sendable {
     case rock
@@ -602,7 +602,7 @@ final class ConditionalPhotoSession {
     }
 }
 
-// MARK: - SD-53: Nonverbal audio and remote speech
+// MARK: - Nonverbal audio and remote speech
 
 enum SpeakerIdentityStatus: Equatable, Sendable {
     case unverified(claimedName: String?, reason: String)

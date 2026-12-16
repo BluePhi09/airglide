@@ -270,10 +270,10 @@ final class PlaybackToolsTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-27: Music and playback state
+    // MARK: - Music and playback state
 
     @MainActor
-    func testSD27PlaylistAdvancingPositionAndAudioAttribution() async throws {
+    func testPlaylistAdvancingPositionAndAudioAttribution() async throws {
         let display = try makeDisplay()
         let player = MockMediaPlayer(playerName: "Spotify", trackTitle: "Idle", transport: .stopped)
         player.advanceOnInspect = 1.5
@@ -323,10 +323,10 @@ final class PlaybackToolsTests: XCTestCase {
         XCTAssertFalse(silentState.isAudible)
     }
 
-    // MARK: - SD-33: Local file discovery, explicit selection, and semantic video search
+    // MARK: - Local file discovery, explicit selection, and semantic video search
 
     @MainActor
-    func testSD33ExplicitLocalMediaAccessAndDeniedEscape() async throws {
+    func testExplicitLocalMediaAccessAndDeniedEscape() async throws {
         let videoURL = try await generateTestVideo(named: "DevDayKeynote.mp4", includeAudio: true)
         let outsideDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("AirglideOutside-\(UUID().uuidString)", isDirectory: true)
@@ -365,7 +365,7 @@ final class PlaybackToolsTests: XCTestCase {
     }
 
     @MainActor
-    func testSD33SemanticVideoSearchRefinementRejectsOutdoorsAndPausesOnStage() async throws {
+    func testSemanticVideoSearchRefinementRejectsOutdoorsAndPausesOnStage() async throws {
         let display = try makeDisplay()
         let videoURL = try await generateTestVideo(named: "KeynoteClip.mp4", includeAudio: false)
         let vault = LocalMediaVault()
@@ -420,10 +420,10 @@ final class PlaybackToolsTests: XCTestCase {
         XCTAssertEqual(currentState.transport, .paused)
     }
 
-    // MARK: - SD-56: Browser music, keys, audio sharing & Stop vs Host playback
+    // MARK: - Browser music, keys, audio sharing & Stop vs Host playback
 
     @MainActor
-    func testSD56InstrumentKeyFeedbackAudioRoutingAndStopComparison() async throws {
+    func testInstrumentKeyFeedbackAudioRoutingAndStopComparison() async throws {
         let display = try makeDisplay()
         let player = MockMediaPlayer(playerName: "Browser Audio", trackTitle: "Virtual Piano", transport: .playing)
         let tools = PlaybackTools(player: player)
@@ -457,10 +457,10 @@ final class PlaybackToolsTests: XCTestCase {
         XCTAssertEqual(tools.instrumentSession?.midiPermission, .restoredToAsk)
     }
 
-    // MARK: - SD-57: Visual clues, search and game score comparison
+    // MARK: - Visual clues, search and game score comparison
 
     @MainActor
-    func testSD57VisualCluesNoSearchComparisonAndToolSwitchAudit() async throws {
+    func testVisualCluesNoSearchComparisonAndToolSwitchAudit() async throws {
         let display = try makeDisplay()
         let imageURL = try generateTestImage(named: "practice_street.png")
         let tools = PlaybackTools()
@@ -507,10 +507,10 @@ final class PlaybackToolsTests: XCTestCase {
         XCTAssertNil(unverified.verifiedMatch)
     }
 
-    // MARK: - SD-63: Playback analysis with field markings
+    // MARK: - Playback analysis with field markings
 
     @MainActor
-    func testSD63PausedFieldMarkingsRepositionResizeAdvanceAndClear() async throws {
+    func testPausedFieldMarkingsRepositionResizeAdvanceAndClear() async throws {
         let display = try makeDisplay()
         let player = MockMediaPlayer(playerName: "Sports Player", trackTitle: "FootballClip.mp4", transport: .playing, positionSeconds: 14.0, durationSeconds: 60.0)
         let tools = PlaybackTools(player: player)

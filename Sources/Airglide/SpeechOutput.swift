@@ -369,7 +369,7 @@ final class SpeechOutput: ObservableObject {
     }
 }
 
-// MARK: - SD-59 · Translation while editing
+// MARK: - Translation while editing
 
 enum TranslationCommand: Equatable, Sendable {
     case enable(targetLanguage: String)
@@ -548,7 +548,7 @@ enum TranslationHandoff {
     }
 }
 
-// MARK: - SD-62 · Reading audience comments aloud
+// MARK: - Reading audience comments aloud
 
 struct AudienceComment: Codable, Equatable, Identifiable, Sendable {
     let id: String
@@ -684,7 +684,7 @@ enum CommentReadAloud {
     }
 }
 
-// MARK: - SD-67 · Generate and revise a closing recap
+// MARK: - Generate and revise a closing recap
 
 struct RecapPanel: Identifiable, Codable, Equatable, Sendable {
     let id: String

@@ -50,7 +50,7 @@ final class GeneralRulesTests: XCTestCase {
     }
 
     @MainActor
-    func testSD16EditablePreferencesSaveReadbackFreshSessionConflictAndRemoval() throws {
+    func testEditablePreferencesSaveReadbackFreshSessionConflictAndRemoval() throws {
         let (defaults, suite) = try makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -113,7 +113,7 @@ final class GeneralRulesTests: XCTestCase {
     }
 
     @MainActor
-    func testSD17MemorySurfaceScoresAcrossRoundsDraftPauseResetAndFreshLaunch() throws {
+    func testMemorySurfaceScoresAcrossRoundsDraftPauseResetAndFreshLaunch() throws {
         let (defaults, suite) = try makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -121,7 +121,7 @@ final class GeneralRulesTests: XCTestCase {
         _ = store.save(Rule(trigger: .instruction, task: "Use Apple Mail for email.", scope: .durable))
         _ = store.save(Rule(trigger: .instruction, task: "Keep answers brief for this demo", scope: .session))
 
-        // SD-17 trigger: "give us a score of zero"
+        // Score trigger: "give us a score of zero"
         let zeroCmd = try XCTUnwrap(RuleDirective.parse("give us a score of zero"))
         _ = store.apply(zeroCmd)
         XCTAssertEqual(store.memory.score(for: "Player 1"), 0)
@@ -162,13 +162,13 @@ final class GeneralRulesTests: XCTestCase {
     }
 
     @MainActor
-    func testSD54ConditionalSpeechMarkerDuringUnrelatedTaskRepositionAndStop() throws {
+    func testConditionalSpeechMarkerDuringUnrelatedTaskRepositionAndStop() throws {
         let (defaults, suite) = try makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let store = RuleStore(defaults: defaults)
 
-        // SD-54 trigger phrasing
+        // Speech marker trigger phrasing
         let directive = try XCTUnwrap(RuleDirective.parse(
             "Every time that I say something that sounds like a false start or a filler word, can you please mark it on top of my head?"
         ))

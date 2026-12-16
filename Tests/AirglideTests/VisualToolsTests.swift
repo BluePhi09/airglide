@@ -153,9 +153,9 @@ final class VisualToolsTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-29 · Route, Terrain & Derived Chart Overlay
+    // MARK: - Route, Terrain & Derived Chart Overlay
 
-    func testSD29RouteOverlayValidationRecordsMismatchesAndRendersWithoutAccumulation() throws {
+    func testRouteOverlayValidationRecordsMismatchesAndRendersWithoutAccumulation() throws {
         let tools = makeTools()
         let profile = [
             ElevationPoint(distance: 0.0, elevation: 120),
@@ -226,7 +226,7 @@ final class VisualToolsTests: XCTestCase {
         XCTAssertGreaterThan(rendered.data.count, 500)
     }
 
-    func testSD29DetectsUnitMismatchAndOverlappingBands() throws {
+    func testDetectsUnitMismatchAndOverlappingBands() throws {
         let profile = [ElevationPoint(distance: 0, elevation: 100), ElevationPoint(distance: 20, elevation: 500)]
         let bands = [
             OverlayBand(label: "Leg 1", start: 0, end: 12, unit: .kilometers),
@@ -239,9 +239,9 @@ final class VisualToolsTests: XCTestCase {
         XCTAssertTrue(validation.warnings.contains { $0.contains("overlaps") })
     }
 
-    // MARK: - SD-30 · Capture Region, Transfer to Mail Draft & Region Video
+    // MARK: - Capture Region, Transfer to Mail Draft & Region Video
 
-    func testSD30CaptureRegionAndTransferToUnsentMailDraft() async throws {
+    func testCaptureRegionAndTransferToUnsentMailDraft() async throws {
         let chart = try ChartData(MacCommand(action: .bar, title: "Route", labels: ["D1", "D2"], values: [10, 14]), previous: nil)
         let chartPNG = try ChartArtRenderer.renderPNG(ChartArt(data: chart)).data
         let captureStub = StubCaptureProvider(pngData: chartPNG, pixelSize: CGSize(width: 1000, height: 600))
@@ -276,7 +276,7 @@ final class VisualToolsTests: XCTestCase {
         XCTAssertFalse(duplicateDraft.isSent)
     }
 
-    func testSD30DeniedAccessInvalidCropChangedTargetRetriesAndCancellation() async throws {
+    func testDeniedAccessInvalidCropChangedTargetRetriesAndCancellation() async throws {
         let display = try testDesktop()
 
         // Denied Screen Recording access
@@ -331,7 +331,7 @@ final class VisualToolsTests: XCTestCase {
         }
     }
 
-    func testSD30RegionVideoRecordingVerifiesNewFileAndDurationForKate() async throws {
+    func testRegionVideoRecordingVerifiesNewFileAndDurationForKate() async throws {
         let display = try testDesktop()
         let recorder = StubVideoRecorder(measuredDuration: 3.12)
         let tools = makeTools(recorder: recorder)
@@ -352,9 +352,9 @@ final class VisualToolsTests: XCTestCase {
         XCTAssertEqual(draft.attachmentContentType, "video/quicktime")
     }
 
-    // MARK: - SD-32 · Live Discussion Diagramming & Stop Control
+    // MARK: - Live Discussion Diagramming & Stop Control
 
-    func testSD32LiveDiagramTracksTopicsRevisesWithoutDuplicationStopsAndExportsExcalidraw() async throws {
+    func testLiveDiagramTracksTopicsRevisesWithoutDuplicationStopsAndExportsExcalidraw() async throws {
         let display = try testDesktop()
         let tools = makeTools()
 
@@ -399,9 +399,9 @@ final class VisualToolsTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-58 · Countdown Reference, Portrait & Persistent Annotations
+    // MARK: - Countdown Reference, Portrait & Persistent Annotations
 
-    func testSD58CountdownReferencePortraitRevisionWithoutAccumulationAndPersistentAnnotations() async throws {
+    func testCountdownReferencePortraitRevisionWithoutAccumulationAndPersistentAnnotations() async throws {
         let display = try testDesktop()
         let tools = makeTools()
         var ticks: [Int] = []
@@ -464,7 +464,7 @@ final class VisualToolsTests: XCTestCase {
         }
     }
 
-    func testSD58CountdownCancellationStopsBeforeCapture() async throws {
+    func testCountdownCancellationStopsBeforeCapture() async throws {
         let display = try testDesktop()
         let captureStub = StubCaptureProvider()
         let tools = makeTools(capture: captureStub, sleep: { _ in try await Task.sleep(for: .seconds(5)) })

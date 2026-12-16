@@ -584,7 +584,7 @@ struct TargetQuery: Equatable, Sendable {
             return nil
         }
 
-        // 1. Locate / guidance queries (SD-66: "Where is the Subscribe button on the show's YouTube page?")
+        // 1. Locate / guidance queries ("Where is the Subscribe button on the show's YouTube page?")
         let locatePattern = #"(?i)^(?:(?:please|can you|could you) )?(?:where is|where’s|where's|find|locate|show me|point to|highlight) (?:the )?(.+?)(?: button| control)?(?: (?:on|in) (.+?))?[?!.]*$"#
         if let match = trimmed.wholeMatch(of: try! Regex(locatePattern)),
            let rawTarget = match[1].substring {
@@ -604,7 +604,7 @@ struct TargetQuery: Equatable, Sendable {
             return
         }
 
-        // 2. Ordinal / contextual list selection (SD-11: "The first one", "Click the second contact", "pick the last suggestion")
+        // 2. Ordinal / contextual list selection ("The first one", "Click the second contact", "pick the last suggestion")
         let ordinalPattern = #"(?i)^(?:(?:please|can you|could you) )?(?:(?:click|select|pick|choose|tap|open) (?:on )?)?(?:the )?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th|last|top|bottom)(?: (one|contact|suggestion|item|result|option|row|entry|match|chip|tab|link|button))?(?: in (.+?))?[?!.]*$"#
         if let match = trimmed.wholeMatch(of: try! Regex(ordinalPattern)),
            let rawOrdinal = match[1].substring {

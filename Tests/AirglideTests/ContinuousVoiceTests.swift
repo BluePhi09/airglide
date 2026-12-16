@@ -143,7 +143,7 @@ private enum AudioFixture {
 }
 
 final class ContinuousVoiceTests: XCTestCase {
-    // MARK: - SD-05: Type, speak and switch channels
+    // MARK: - Type, speak and switch channels
 
     @MainActor
     func testChannelSwitchMuteUnmuteKeepsAudioEngineAlive() async throws {
@@ -257,7 +257,7 @@ final class ContinuousVoiceTests: XCTestCase {
         session.stop()
     }
 
-    // MARK: - SD-06: Open microphone, deduplication, errors, permissions, cancellation
+    // MARK: - Open microphone, deduplication, errors, permissions, cancellation
 
     @MainActor
     func testContinuousListeningAcrossPausesAndDedupeFinalizations() async throws {
@@ -471,7 +471,7 @@ final class ContinuousVoiceTests: XCTestCase {
         XCTAssertEqual(backend.stopAllCalls, 1)
     }
 
-    // MARK: - SD-46: Mandarin requests, locale changes, recorded fixtures & host playback
+    // MARK: - Mandarin requests, locale changes, recorded fixtures & host playback
 
     @MainActor
     func testMandarinLocaleResolutionAndRuntimeSwitching() async throws {

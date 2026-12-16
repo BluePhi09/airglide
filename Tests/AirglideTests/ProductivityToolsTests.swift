@@ -116,7 +116,7 @@ final class ProductivityToolsTests: XCTestCase {
     }
 
     @MainActor
-    func testSD22EmailDraftingRecipientDisambiguationAndDraftOnlyLimit() async throws {
+    func testEmailDraftingRecipientDisambiguationAndDraftOnlyLimit() async throws {
         let desktop = try makeDesktop()
         let host = MockProductivityHost()
         let tools = sampleProductivityTools(storageDirectory: tempDir, host: host)
@@ -172,7 +172,7 @@ final class ProductivityToolsTests: XCTestCase {
     }
 
     @MainActor
-    func testSD23RichTextSubjectRestrictionSuggestionsFontsSignatureOxfordCommaAndRecovery() async throws {
+    func testRichTextSubjectRestrictionSuggestionsFontsSignatureOxfordCommaAndRecovery() async throws {
         let desktop = try makeDesktop()
         let host = MockProductivityHost()
         let tools = sampleProductivityTools(storageDirectory: tempDir, host: host)
@@ -228,7 +228,7 @@ final class ProductivityToolsTests: XCTestCase {
     }
 
     @MainActor
-    func testSD25CalendarReadingDisambiguationRescheduleConflictPersistenceAndUndo() async throws {
+    func testCalendarReadingDisambiguationRescheduleConflictPersistenceAndUndo() async throws {
         let desktop = try makeDesktop()
         let host = MockProductivityHost()
         let tools = sampleProductivityTools(storageDirectory: tempDir, host: host)
@@ -276,7 +276,7 @@ final class ProductivityToolsTests: XCTestCase {
     }
 
     @MainActor
-    func testSD26RecipeExtractionIllegibleLinesAndFakeCheckoutStoppingAtReview() async throws {
+    func testRecipeExtractionIllegibleLinesAndFakeCheckoutStoppingAtReview() async throws {
         let desktop = try makeDesktop()
         let host = MockProductivityHost()
         let tools = sampleProductivityTools(storageDirectory: tempDir, host: host)
@@ -325,7 +325,7 @@ final class ProductivityToolsTests: XCTestCase {
     }
 
     @MainActor
-    func testSD28LocalInboxTriageOmittedItemsAndLinkNavigation() async throws {
+    func testLocalInboxTriageOmittedItemsAndLinkNavigation() async throws {
         let desktop = try makeDesktop()
         let host = MockProductivityHost()
         let tools = sampleProductivityTools(storageDirectory: tempDir, host: host)
@@ -416,7 +416,7 @@ final class ProductivityToolsTests: XCTestCase {
     }
 
     @MainActor
-    func testSD45AnalyticsExistingTabReuse14DayRangeProvenanceAndSocialDraftOnly() async throws {
+    func testAnalyticsExistingTabReuse14DayRangeProvenanceAndSocialDraftOnly() async throws {
         let desktop = try makeDesktop()
         let host = MockProductivityHost()
         let tools = sampleProductivityTools(storageDirectory: tempDir, host: host)

@@ -270,7 +270,7 @@ enum RuleDirective: Equatable {
         let stripped = raw.replacingOccurrences(of: #"(?i)^please\s+"#, with: "", options: .regularExpression)
         let normalized = RuleTrigger.normalized(stripped)
 
-        // 1. Memory commands (SD-17)
+        // 1. Memory commands
         if let memoryCmd = TaskMemoryCommand.parse(stripped) {
             return .memory(memoryCmd)
         }
@@ -281,12 +281,12 @@ enum RuleDirective: Equatable {
             return .clearSessionRules
         }
 
-        // 3. Stop speech markers (SD-54)
+        // 3. Stop speech markers
         if let _ = normalized.wholeMatch(of: #/stop (?:marking |the )?(?:speech markers?|filler words?|false starts?)(?: and (?:filler words?|false starts?))?/#) {
             return .stopMarkers(scope: nil)
         }
 
-        // 4. Reposition live speech marker (SD-54)
+        // 4. Reposition live speech marker
         if let match = stripped.wholeMatch(of: #/(?i)(?:move|put|place|reposition) (?:the )?(?:speech )?(?:mark|marker|label)(?:s)? (?:above|on top of|over) (?:the )?(.+?)[.!?]*$/#) {
             let dest = String(match.1).trimmingCharacters(in: .whitespacesAndNewlines)
             if !dest.isEmpty {
@@ -297,7 +297,7 @@ enum RuleDirective: Equatable {
             }
         }
 
-        // 5. Conditional speech marker creation (SD-54)
+        // 5. Conditional speech marker creation
         if let markerRule = parseSpeechMarkerRule(stripped) {
             return .saveSpeechMarker(markerRule)
         }

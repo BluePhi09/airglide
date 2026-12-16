@@ -21,9 +21,9 @@ final class IntentPlannerTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-14: Context, correction and ambiguity
+    // MARK: - Context, correction and ambiguity
 
-    func testSD14AmbiguousRecipientTracksChipsClarifiesAndStopsWithDraft() {
+    func testAmbiguousRecipientTracksChipsClarifiesAndStopsWithDraft() {
         var context = PlanContext()
         let caps = PlannerCapabilities()
         let contacts = [
@@ -57,7 +57,7 @@ final class IntentPlannerTests: XCTestCase {
         XCTAssertEqual(context.selectionTrail.last, .stoppedWithDraft(recipient: "Andrew Hanly <ahanly@example.com>"))
     }
 
-    func testSD14NoTheOtherOneWrongTargetCorrectionAndWeakModelGuard() {
+    func testNoTheOtherOneWrongTargetCorrectionAndWeakModelGuard() {
         var context = PlanContext()
         let caps = PlannerCapabilities()
         let contacts = [
@@ -96,7 +96,7 @@ final class IntentPlannerTests: XCTestCase {
         XCTAssertEqual(secondVerdict, .allow(Action(action: .type, text: "Andrew Park")))
     }
 
-    func testSD14RelativeFollowUpAndStoppingCriterionNarrowing() {
+    func testRelativeFollowUpAndStoppingCriterionNarrowing() {
         var context = PlanContext()
         context.referents[.targetApp] = "Premiere"
         context.referents[.property] = "scale"
@@ -121,9 +121,9 @@ final class IntentPlannerTests: XCTestCase {
         XCTAssertEqual(context.referents[.stoppingCriterion], "when he’s on stage")
     }
 
-    // MARK: - SD-44: Redirect around waiting and paint incrementally
+    // MARK: - Redirect around waiting and paint incrementally
 
-    func testSD44RedirectAroundWaitIncrementalStagesDialogInterruptAndIndependentResume() {
+    func testRedirectAroundWaitIncrementalStagesDialogInterruptAndIndependentResume() {
         var context = PlanContext()
         context.waitingOn = PendingWait(app: "Game Launcher", reason: "update pending", resumeGoal: "Launch game")
         let caps = PlannerCapabilities()
@@ -168,7 +168,7 @@ final class IntentPlannerTests: XCTestCase {
         XCTAssertEqual(ready?.app, "Game Launcher")
     }
 
-    func testSD44DeniedAccessWithoutScreenOrCanvasTool() {
+    func testDeniedAccessWithoutScreenOrCanvasTool() {
         var context = PlanContext()
         context.waitingOn = PendingWait(app: "Launcher", reason: "update pending")
         let deniedCaps = PlannerCapabilities(
@@ -188,9 +188,9 @@ final class IntentPlannerTests: XCTestCase {
         XCTAssertNotNil(fallback)
     }
 
-    // MARK: - SD-51: From guidance to execution and constraint changes
+    // MARK: - From guidance to execution and constraint changes
 
-    func testSD51GuidanceToExecutionAndPartialConstraintPreservation() {
+    func testGuidanceToExecutionAndPartialConstraintPreservation() {
         var context = PlanContext()
         let caps = PlannerCapabilities()
 
@@ -250,7 +250,7 @@ final class IntentPlannerTests: XCTestCase {
         XCTAssertTrue(directive.contains("legend=right"))
     }
 
-    func testSD51DeniedExecutionWhenAccessibilityRevoked() {
+    func testDeniedExecutionWhenAccessibilityRevoked() {
         var context = PlanContext()
         let readOnlyCaps = PlannerCapabilities(
             hasModel: true,
@@ -273,9 +273,9 @@ final class IntentPlannerTests: XCTestCase {
         XCTAssertEqual(fallback?.mode, .guidance)
     }
 
-    // MARK: - SD-65: Correct a mishearing and consult a source
+    // MARK: - Correct a mishearing and consult a source
 
-    func testSD65MishearingRecoverySourceExtractionAndUnrelatedEditBlock() {
+    func testMishearingRecoverySourceExtractionAndUnrelatedEditBlock() {
         var context = PlanContext()
         let caps = PlannerCapabilities()
         let launchArticle = SourceCandidate(
@@ -334,7 +334,7 @@ final class IntentPlannerTests: XCTestCase {
         XCTAssertTrue(retryReason.contains("Skydive availability in the EU"))
     }
 
-    func testSD65AmbiguousSourceLookupClarifiesAndResolves() {
+    func testAmbiguousSourceLookupClarifiesAndResolves() {
         var context = PlanContext()
         let caps = PlannerCapabilities()
         let sources = [

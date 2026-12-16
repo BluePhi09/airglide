@@ -23,9 +23,9 @@ final class ScreenContextTargetingTests: XCTestCase {
         DisplayGeometry(id: 2, bounds: CGRect(x: 1440, y: 0, width: 1920, height: 1080), scaleFactor: 1.0)
     }
 
-    // MARK: - SD-11: Screen and app context ("The first one")
+    // MARK: - Screen and app context ("The first one")
 
-    func testSD11FirstOneSelectsFirstVisibleContactAndCapturesTransientList() throws {
+    func testFirstOneSelectsFirstVisibleContactAndCapturesTransientList() throws {
         let query = try XCTUnwrap(TargetQuery("The first one"))
         XCTAssertEqual(query.intent, .click)
         XCTAssertEqual(query.ordinal, .index(1))
@@ -94,7 +94,7 @@ final class ScreenContextTargetingTests: XCTestCase {
         }
     }
 
-    func testSD11MultipleOrderedRegionsDetectAmbiguity() throws {
+    func testMultipleOrderedRegionsDetectAmbiguity() throws {
         let query = try XCTUnwrap(TargetQuery("The first one"))
         let windowFrame = CGRect(x: 0, y: 0, width: 1200, height: 800)
         let window = WindowDescriptor(windowID: 102, pid: appPID, ownerName: "Notes", bounds: windowFrame, zIndex: 0)
@@ -133,7 +133,7 @@ final class ScreenContextTargetingTests: XCTestCase {
         XCTAssertTrue(clarification.contains("Note 1"))
     }
 
-    func testSD11ScrollOrListChangeInvalidatesStaleTarget() {
+    func testScrollOrListChangeInvalidatesStaleTarget() {
         let windowFrame = CGRect(x: 100, y: 100, width: 800, height: 600)
         let window = WindowDescriptor(windowID: 103, pid: appPID, ownerName: "Mail", bounds: windowFrame, zIndex: 0)
 
@@ -165,9 +165,9 @@ final class ScreenContextTargetingTests: XCTestCase {
         XCTAssertEqual(stale, .controlChanged)
     }
 
-    // MARK: - SD-66: Locate controls in a recursive screen share
+    // MARK: - Locate controls in a recursive screen share
 
-    func testSD66RecursiveScreenShareSeparatesOuterLiveControlFromNestedVideoCopy() throws {
+    func testRecursiveScreenShareSeparatesOuterLiveControlFromNestedVideoCopy() throws {
         let query = try XCTUnwrap(TargetQuery("Where is the Subscribe button on the show's YouTube page?"))
         XCTAssertEqual(query.intent, .locate)
         XCTAssertEqual(query.label, "Subscribe")
@@ -247,7 +247,7 @@ final class ScreenContextTargetingTests: XCTestCase {
         XCTAssertTrue(liveSubscribe.frame.contains(markCenter))
     }
 
-    func testSD66NestedOnlyCopyRefusedWhenOuterControlMissing() throws {
+    func testNestedOnlyCopyRefusedWhenOuterControlMissing() throws {
         let query = try XCTUnwrap(TargetQuery("Click the Subscribe button"))
         let browserFrame = CGRect(x: 0, y: 25, width: 1440, height: 875)
         let browserWindow = WindowDescriptor(windowID: 202, pid: appPID, ownerName: "Google Chrome", bounds: browserFrame, zIndex: 0)
@@ -276,7 +276,7 @@ final class ScreenContextTargetingTests: XCTestCase {
         XCTAssertTrue(guidance.contains("Refusing to click"))
     }
 
-    func testSD66PresenterTileOcclusionAndChannelChangeDetected() throws {
+    func testPresenterTileOcclusionAndChannelChangeDetected() throws {
         let browserFrame = CGRect(x: 0, y: 25, width: 1440, height: 875)
         let browserWindow = WindowDescriptor(windowID: 203, pid: appPID, ownerName: "Google Chrome", bounds: browserFrame, zIndex: 1)
         let presenterTile = WindowDescriptor(

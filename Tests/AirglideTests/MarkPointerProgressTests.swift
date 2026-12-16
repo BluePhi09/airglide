@@ -5,7 +5,7 @@ import XCTest
 
 final class MarkPointerProgressTests: XCTestCase {
 
-    // MARK: - SD-04 · Position, drag, snap, multi-display, minimize, quit, conditional feedback
+    // MARK: - Position, drag, snap, multi-display, minimize, quit, conditional feedback
 
     func testPanelPlacementAnchorsAndMultiDisplayNegativeOrigin() {
         let primary = CGRect(x: 0, y: 25, width: 1440, height: 875)
@@ -106,7 +106,7 @@ final class MarkPointerProgressTests: XCTestCase {
         XCTAssertTrue(session.listening)
     }
 
-    // MARK: - SD-08 · Status, progress, review, retries, error, cancellation
+    // MARK: - Status, progress, review, retries, error, cancellation
 
     func testStatusPresentationAcrossLifecycleStates() {
         // Idle folded: no badge.
@@ -199,7 +199,7 @@ final class MarkPointerProgressTests: XCTestCase {
         XCTAssertFalse(denied.showStop)
     }
 
-    // MARK: - SD-08 · Independent pointers, changed targets, Flight geometry
+    // MARK: - Independent pointers, changed targets, Flight geometry
 
     func testFlightBoundsDegenerateDurationAndLongSettledElapsed() {
         let shortFlight = Flight(origin: CGPoint(x: 100, y: 100), target: CGPoint(x: 500, y: 400), duration: 0)

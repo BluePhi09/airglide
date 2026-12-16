@@ -32,7 +32,7 @@ final class SpeechOutputTests: XCTestCase {
         XCTAssertEqual(VoiceSettings.load(from: defaults), updated)
     }
 
-    // MARK: - SD-61 · Toggle independence, missing key/voice, selection gating, feedback suppression
+    // MARK: - Toggle independence, missing key/voice, selection gating, feedback suppression
 
     @MainActor
     func testToggleOutputIsIndependentOfListeningAndHandlesMissingKey() throws {
@@ -249,7 +249,7 @@ final class SpeechOutputTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-59 · Translation while editing
+    // MARK: - Translation while editing
 
     func testTranslationCommandsAndIndependentOutcomes() async throws {
         XCTAssertEqual(
@@ -306,7 +306,7 @@ final class SpeechOutputTests: XCTestCase {
         XCTAssertNil(state.taskLabel)
     }
 
-    // MARK: - SD-62 · Reading audience comments aloud
+    // MARK: - Reading audience comments aloud
 
     @MainActor
     func testAudienceCommentsReadAloudWithoutExecutingCommandsOrPosting() async throws {
@@ -368,7 +368,7 @@ final class SpeechOutputTests: XCTestCase {
         XCTAssertEqual(synth.requests.map(\.text), [selection.spokenScript])
     }
 
-    // MARK: - SD-67 · Generate and revise a closing recap
+    // MARK: - Generate and revise a closing recap
 
     func testRecapGenerationRevisionAndIndependentPanelClearing() async throws {
         XCTAssertEqual(

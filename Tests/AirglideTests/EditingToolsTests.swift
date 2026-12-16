@@ -96,7 +96,7 @@ final class EditingToolsTests: XCTestCase {
         XCTAssertFalse(EditingTools.accepts("What's the weather in Chicago?"))
     }
 
-    // MARK: - SD-41: Accessible editing, relative values, pauses and undo
+    // MARK: - Accessible editing, relative values, pauses and undo
 
     func testAccessibleMovieEditParsing() throws {
         XCTAssertEqual(MovieEdit.parse("15:50", last: nil), .seek(950))
@@ -115,7 +115,7 @@ final class EditingToolsTests: XCTestCase {
     }
 
     @MainActor
-    func testSD41AndSD42MovieEditingExportCancelRetryAndVerify() async throws {
+    func testMovieEditingExportCancelRetryAndVerify() async throws {
         let display = try testDesktop()
         let clipA = try await makeSyntheticClip(name: "ClipA.mp4", durationSeconds: 3.0)
         let clipB = try await makeSyntheticClip(name: "ClipB.mp4", durationSeconds: 2.0)
@@ -184,10 +184,10 @@ final class EditingToolsTests: XCTestCase {
         XCTAssertNil(tools.studio.exported)
     }
 
-    // MARK: - SD-31: Shader code and live visual iteration
+    // MARK: - Shader code and live visual iteration
 
     @MainActor
-    func testSD31ShaderIterationGridCountAndSeparateSave() async throws {
+    func testShaderIterationGridCountAndSeparateSave() async throws {
         let display = try testDesktop()
         let tools = EditingTools(outputDirectory: tempDir)
 
@@ -219,10 +219,10 @@ final class EditingToolsTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(savedVerification.savedURL).path))
     }
 
-    // MARK: - SD-34 & SD-36: Vector clock, timed repeated edits, cancellation & reopen
+    // MARK: - Vector clock, timed repeated edits, cancellation & reopen
 
     @MainActor
-    func testSD34AndSD36VectorClockTimedEditsCancelAndReopen() async throws {
+    func testVectorClockTimedEditsCancelAndReopen() async throws {
         let display = try testDesktop()
         let tools = EditingTools(outputDirectory: tempDir)
         tools.secondsHandStepInterval = .milliseconds(10)
@@ -246,7 +246,7 @@ final class EditingToolsTests: XCTestCase {
         XCTAssertTrue(saveReply.contains("Swiss Railway Clock.svg"))
         XCTAssertFalse(tools.vector.isModified)
 
-        // SD-36: Add fine ticks and run 9 timed seconds-hand edits
+        // Add fine ticks and run 9 timed seconds-hand edits
         _ = try await tools.perform("Add fine ticks", display: display)
         XCTAssertEqual(tools.vector.inspectClock().fineTickCount, 60)
 
@@ -277,10 +277,10 @@ final class EditingToolsTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-52: Shortcuts workflow creation & permission separation
+    // MARK: - Shortcuts workflow creation & permission separation
 
     @MainActor
-    func testSD52ShortcutsCreationPermissionAndDenial() async throws {
+    func testShortcutsCreationPermissionAndDenial() async throws {
         let display = try testDesktop()
         let mock = MockShortcutHost()
         mock.installed = ["Morning Brief"]
@@ -325,10 +325,10 @@ final class EditingToolsTests: XCTestCase {
         _ = try await liveAdapter.listInstalledShortcuts()
     }
 
-    // MARK: - SD-64: Non-destructive photo editing, overexposure refinement & save verification
+    // MARK: - Non-destructive photo editing, overexposure refinement & save verification
 
     @MainActor
-    func testSD64PhotoEditingLayersRefinementAndReopenVerification() async throws {
+    func testPhotoEditingLayersRefinementAndReopenVerification() async throws {
         let display = try testDesktop()
         let photoURL = try makeUnderexposedPhoto(name: "underexposed-dog.png")
         let tools = EditingTools(outputDirectory: tempDir)

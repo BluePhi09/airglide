@@ -3,7 +3,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
 
-// MARK: - SD-31: Shader code and live visual iteration
+// MARK: - Shader code and live visual iteration
 
 enum ShaderAxis: String, CaseIterable, Equatable, Codable {
     case x, y, z
@@ -270,7 +270,7 @@ final class ShaderDocument {
     }
 }
 
-// MARK: - SD-34 & SD-36: Vector document, analog clock and timed repeated edits
+// MARK: - Vector document, analog clock and timed repeated edits
 
 enum VectorObjectKind: String, Equatable, Codable {
     case circle, line, text
@@ -625,7 +625,7 @@ final class VectorDocument {
     }
 }
 
-// MARK: - SD-52: Building a Shortcuts workflow
+// MARK: - Building a Shortcuts workflow
 
 struct ShortcutAction: Equatable, Codable {
     let identifier: String
@@ -788,7 +788,7 @@ struct ShortcutWorkflow: Equatable {
     }
 }
 
-// MARK: - SD-64: Non-destructive photo editing and curve adjustments
+// MARK: - Non-destructive photo editing and curve adjustments
 
 struct ToneCurve: Equatable, Codable {
     let p0: Double

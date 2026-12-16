@@ -381,7 +381,7 @@ enum VisualIntent: Equatable, Sendable {
         let lower = trimmed.lowercased()
         let cleaned = lower.trimmingCharacters(in: CharacterSet(charactersIn: ".!? "))
 
-        // SD-32: Stop drawing must be checked first and strictly scoped.
+        // Stop drawing must be checked first and strictly scoped.
         if cleaned == "stop drawing" ||
            cleaned == "stop drawing in excalidraw" ||
            cleaned == "stop live diagram" ||
@@ -395,7 +395,7 @@ enum VisualIntent: Equatable, Sendable {
             return .stopAnnotationCapture
         }
 
-        // SD-29: Route / elevation overlay
+        // Route / elevation overlay
         if cleaned == "clear elevation overlay" || cleaned == "clear route overlay" || cleaned == "remove elevation overlay" {
             return .clearRouteOverlay
         }
@@ -407,12 +407,12 @@ enum VisualIntent: Equatable, Sendable {
             return .applyRouteOverlay(summary: trimmed)
         }
 
-        // SD-30: Region video recording
+        // Region video recording
         if let recordMatch = parseRecordIntent(trimmed, lower: lower) {
             return recordMatch
         }
 
-        // SD-30: Region capture & Mail draft transfer
+        // Region capture & Mail draft transfer
         if lower.hasPrefix("transfer screenshot to mail") || lower.hasPrefix("attach screenshot to mail") {
             let recipient = extractRecipient(from: trimmed) ?? "Draft"
             let body = extractBody(from: trimmed)
@@ -428,7 +428,7 @@ enum VisualIntent: Equatable, Sendable {
             return .captureRegion(rect: rect, recipient: recipient, body: body)
         }
 
-        // SD-32: Live diagramming
+        // Live diagramming
         if lower.contains("draw what we talk about") ||
            lower.hasPrefix("start live diagram") ||
            lower.hasPrefix("start diagram in excalidraw") ||
@@ -467,7 +467,7 @@ enum VisualIntent: Equatable, Sendable {
             return .exportDiagram(format: .png)
         }
 
-        // SD-58: Countdown reference, freehand portrait, live revision, annotations
+        // Countdown reference, freehand portrait, live revision, annotations
         if let regex = try? NSRegularExpression(pattern: #"(?i)^(?:give\s+([a-z0-9 _'-]+?)\s+a\s+countdown(?:\s+of\s+(\d+))?|countdown(?:\s+(\d+))?\s+(?:for\s+)?([a-z0-9 _'-]+)|(?:capture|replace)\s+reference(?:\s+for\s+([a-z0-9 _'-]+))?)"#),
            let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)) {
             let subject: String
@@ -774,7 +774,7 @@ final class VisualTools {
         }
     }
 
-    // MARK: - SD-29 · Route & Elevation Overlay API
+    // MARK: - Route & Elevation Overlay API
 
     func applyRouteOverlay(_ overlay: RouteOverlayData) throws -> (url: URL, validation: OverlayValidation) {
         try Task.checkCancellation()
@@ -794,7 +794,7 @@ final class VisualTools {
         return "Cleared route overlay."
     }
 
-    // MARK: - SD-30 · Region Capture, Recording & Controlled Draft Transfer API
+    // MARK: - Region Capture, Recording & Controlled Draft Transfer API
 
     func captureRegion(_ normalizedRect: CGRect,
                        display: Desktop,
@@ -901,7 +901,7 @@ final class VisualTools {
         return (clip, draft)
     }
 
-    // MARK: - SD-32 · Live Discussion Diagram API
+    // MARK: - Live Discussion Diagram API
 
     func startLiveDiagram(title: String? = nil) -> String {
         diagram.start(title: title)
@@ -937,7 +937,7 @@ final class VisualTools {
         }
     }
 
-    // MARK: - SD-58 · Countdown Reference, Portrait & Persistent Annotations API
+    // MARK: - Countdown Reference, Portrait & Persistent Annotations API
 
     func runCountdownAndCaptureReference(subject: String,
                                          seconds: Int,

@@ -379,7 +379,7 @@ struct DiagramArt: View {
     }
 }
 
-// MARK: - SD-58 · Reference, Freehand Portrait & Persistent Annotations
+// MARK: - Reference, Freehand Portrait & Persistent Annotations
 
 struct PortraitRegions: Codable, Equatable, Sendable {
     let canvasSize: CGSize

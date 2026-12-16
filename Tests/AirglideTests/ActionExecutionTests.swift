@@ -474,10 +474,10 @@ final class ActionExecutionTests: XCTestCase {
         XCTAssertTrue(snapshot.summary.contains("verified=2/2"))
     }
 
-    // MARK: - SD-21 · Manual directions to delegated play + close window verification
+    // MARK: - Manual directions to delegated play + close window verification
 
     @MainActor
-    func testSD21ManualDirectionsToDelegatedPlayAndWindowClose() async throws {
+    func testManualDirectionsToDelegatedPlayAndWindowClose() async throws {
         // Benign 4x4 grid fixture simulating 2048 tile state rendered into 128x80 grayscale frames
         var board: [[Int]] = [
             [2, 0, 0, 0],
@@ -636,10 +636,10 @@ final class ActionExecutionTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-38 · Target tracking and comparative speed (rate vs total + stall)
+    // MARK: - Target tracking and comparative speed (rate vs total + stall)
 
     @MainActor
-    func testSD38TargetTrackingComparativeSpeedAndRateVsTotal() async throws {
+    func testTargetTrackingComparativeSpeedAndRateVsTotal() async throws {
         // Benign 4x4 target-tracking grid: clicking the active cell clears it and lights the next cell
         let targets: [CGPoint] = [
             CGPoint(x: 0.2, y: 0.2),
@@ -711,10 +711,10 @@ final class ActionExecutionTests: XCTestCase {
         XCTAssertEqual(TargetLaneMetrics(name: "Local fixture", hits: verifiedHits, elapsed: .seconds(1), hitLatenciesMs: latenciesMs).hits, 5)
     }
 
-    // MARK: - SD-43 · Interruption, human takeover, stalled navigation, and verified quit
+    // MARK: - Interruption, human takeover, stalled navigation, and verified quit
 
     @MainActor
-    func testSD43InterruptionTakeoverStalledDestinationAndQuit() async throws {
+    func testInterruptionTakeoverStalledDestinationAndQuit() async throws {
         let driver = MockDesktopDriver()
         let probe = MockHumanInputProbe()
         let monitor = HumanTakeoverMonitor(probe: probe)

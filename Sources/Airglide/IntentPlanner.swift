@@ -389,7 +389,7 @@ struct IntentPlanner {
             ))
         }
 
-        // Leave cancellation strictly to N07 (Interruption).
+        // Leave cancellation strictly to Interruption handling.
         let bareNormalized = normalizedPhrase(trimmed)
         if cancellationCommands.contains(bareNormalized) {
             return .deferCancellation(rawInput: trimmed)
@@ -433,7 +433,7 @@ struct IntentPlanner {
             )
         }
 
-        // 3. Detect mishearing recovery & source consultation (SD-65).
+        // 3. Detect mishearing recovery & source consultation.
         if let recovery = evaluateMishearingOrSourceLookup(
             prompt: prompt,
             normalized: normalized,
@@ -446,7 +446,7 @@ struct IntentPlanner {
             return recovery
         }
 
-        // 4. Redirect around a pending wait / update and plan incremental painting (SD-44).
+        // 4. Redirect around a pending wait / update and plan incremental painting.
         if let redirect = evaluateWaitRedirect(
             prompt: prompt,
             normalized: normalized,
@@ -456,7 +456,7 @@ struct IntentPlanner {
             return redirect
         }
 
-        // 5. Handle draft / recipient requests with ambiguity detection (SD-14).
+        // 5. Handle draft / recipient requests with ambiguity detection.
         if let draftDecision = evaluateRecipientDraft(
             prompt: prompt,
             normalized: normalized,
@@ -490,7 +490,7 @@ struct IntentPlanner {
             return relative
         }
 
-        // 8. Partial constraint revision ("Keep the bar chart, but put the legend on the right") (SD-51).
+        // 8. Partial constraint revision ("Keep the bar chart, but put the legend on the right").
         if let revision = evaluateConstraintRevision(
             prompt: prompt,
             normalized: normalized,
@@ -501,7 +501,7 @@ struct IntentPlanner {
             return revision
         }
 
-        // 9. Guidance vs execution requests (SD-51).
+        // 9. Guidance vs execution requests.
         if isGuidanceRequest(normalized) {
             return buildGuidanceDecision(
                 prompt: prompt,
@@ -1594,7 +1594,7 @@ struct PlanLoopGuard {
             return .pause(reason: "Paused after \(maxSteps) actions. Send a new request to continue.")
         }
 
-        // 3. Block unrelated edits during a read-only source lookup (SD-65).
+        // 3. Block unrelated edits during a read-only source lookup.
         if context.readOnlySourceLookup && proposed.needsInput {
             let bundle = snapshot.frontBundle?.lowercased() ?? ""
             let app = snapshot.frontApp.lowercased()

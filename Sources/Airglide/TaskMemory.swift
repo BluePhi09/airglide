@@ -82,7 +82,7 @@ enum TaskMemoryCommand: Equatable {
             return .advanceRound(taskID: defaultTaskID)
         }
 
-        // SD-17: "give us a score of zero", "set our scores to 0", "give us scores of 0"
+        // "give us a score of zero", "set our scores to 0", "give us scores of 0"
         if let match = normalized.wholeMatch(of: #/(?:give us|set (?:us|our|both|everyone)) (?:a )?scores? (?:of|to) ([a-z0-9-]+)$/#),
            let value = parseIntToken(String(match.1)) {
             return .setScore(participants: ["Player 1", "Player 2"], value: value, taskID: defaultTaskID)
@@ -135,7 +135,7 @@ enum TaskMemoryCommand: Equatable {
     }
 }
 
-/// Session-scoped retained task state (SD-17), intentionally separate from durable standing rules.
+/// Session-scoped retained task state, intentionally separate from durable standing rules.
 /// A fresh launch creates a fresh store so temporary task context never silently leaks across restarts.
 @MainActor
 final class TaskMemoryStore: ObservableObject {

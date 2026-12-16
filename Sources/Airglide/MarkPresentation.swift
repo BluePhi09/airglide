@@ -351,7 +351,7 @@ struct ControlActions {
     var onResetPosition: (() -> Void)?
     /// Minimizes or hides the floating mark without altering active mic or task state.
     var onMinimize: (() -> Void)?
-    /// Conditional feedback hook (SD-04). When nil, Send Feedback is omitted from the menu.
+    /// Conditional feedback hook. When nil, Send Feedback is omitted from the menu.
     var onSendFeedback: (() -> Void)?
     /// Quits the application. Defaults to `NSApp.terminate(nil)` when invoked if nil.
     var onQuit: (() -> Void)?

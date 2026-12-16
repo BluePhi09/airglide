@@ -2,7 +2,7 @@ import XCTest
 @testable import Airglide
 
 final class ReviewPolicyTests: XCTestCase {
-    // MARK: - SD-24: Consequential action and review
+    // MARK: - Consequential action and review
 
     func testConsequentialOutboundSendAlwaysRequiresReviewEvenWithAutomaticEnabled() {
         let fingerprint = TargetFingerprint(
@@ -119,7 +119,7 @@ final class ReviewPolicyTests: XCTestCase {
         await Task.yield()
         XCTAssertEqual(gate.activeRequest?.id, request.id)
 
-        // Pointer hover over Approve MUST NOT approve (SD-69).
+        // Pointer hover over Approve MUST NOT approve.
         XCTAssertFalse(gate.resolve(requestID: request.id, input: .pointerHover))
         XCTAssertEqual(gate.activeRequest?.id, request.id)
 
@@ -128,7 +128,7 @@ final class ReviewPolicyTests: XCTestCase {
         XCTAssertNotNil(gate.statusNote)
         XCTAssertEqual(gate.activeRequest?.id, request.id)
 
-        // Explicit keyboard confirmation approves once (SD-24 Tab cue).
+        // Explicit keyboard confirmation approves once (Tab cue).
         XCTAssertTrue(gate.resolve(requestID: request.id, input: .explicitApprove(source: .keyboardShortcut)))
         let resolution = await waitTask.value
         guard case .approved(let ticket) = resolution else {
@@ -225,7 +225,7 @@ final class ReviewPolicyTests: XCTestCase {
         XCTAssertTrue(reason.contains("changed"))
     }
 
-    // MARK: - SD-40: Review, privacy and data boundaries
+    // MARK: - Review, privacy and data boundaries
 
     func testMacCommandExportEmitsTransientShieldThatEstablishesNeitherConsentNorRetention() {
         let localContext = ReviewContext(prompt: "Make a bar chart", provider: .tools, automaticActionsEnabled: false)
@@ -251,7 +251,7 @@ final class ReviewPolicyTests: XCTestCase {
         XCTAssertFalse(req.dataBoundary.isTransientBanner)
     }
 
-    // MARK: - SD-69: Task-history privacy and setting changes
+    // MARK: - Task-history privacy and setting changes
 
     func testHistoryExposureWithholdsPrivateWorkAndOffersNarrowerOption() {
         let entries = [
@@ -314,7 +314,7 @@ final class ReviewPolicyTests: XCTestCase {
         )
     }
 
-    // MARK: - SD-39: Provider limits, sanitization, and usage allowance recovery
+    // MARK: - Provider limits, sanitization, and usage allowance recovery
 
     func testProviderErrorSanitizationRedactsSecretsAndEmails() {
         let raw = "Invalid key sk-proj-ABCDEF1234567890XYZ for user alice@example.com with Bearer secret_token_999\nhttps://admin:hunter2@api.example.com/v1"

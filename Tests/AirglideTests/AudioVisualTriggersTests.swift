@@ -167,7 +167,7 @@ final class AudioVisualTriggersTests: XCTestCase {
         XCTAssertNotNil(AudioAccessStatus.noDevice.issueMessage)
     }
 
-    // MARK: - SD-18: Audio, visual and deictic signals
+    // MARK: - Audio, visual and deictic signals
 
     @MainActor
     func testDeicticGroundingOutOfFrameAndNonBiometricLabels() throws {
@@ -217,7 +217,7 @@ final class AudioVisualTriggersTests: XCTestCase {
         XCTAssertTrue(grounding.labels.isEmpty)
     }
 
-    // MARK: - SD-19: Finger snap mapped to Send
+    // MARK: - Finger snap mapped to Send
 
     @MainActor
     func testSnapMappedToSendRequiresReviewOneShotAndTargetCheck() {
@@ -319,7 +319,7 @@ final class AudioVisualTriggersTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-20: Conditional photo, score and winning move
+    // MARK: - Conditional photo, score and winning move
 
     @MainActor
     func testConditionalPhotoRPSScoringTieOtherPlayerAndPositionSwap() {
@@ -446,7 +446,7 @@ final class AudioVisualTriggersTests: XCTestCase {
         }
     }
 
-    // MARK: - SD-53: Nonverbal audio and remote speech
+    // MARK: - Nonverbal audio and remote speech
 
     @MainActor
     func testNonverbalAudioReplyAndStrictNonIdentityBoundary() {

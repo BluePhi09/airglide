@@ -4,7 +4,7 @@ import Foundation
 // MARK: - Strict Intent Parser
 
 enum ProductivityIntent: Equatable, Sendable {
-    // SD-22 · Mail drafting & recipient choice
+    // Mail drafting & recipient choice
     case draftEmail(recipientQuery: String?, subject: String?, bodyText: String?, includeHaiku: Bool)
     case resolveRecipient(query: String)
     case setSubject(String)
@@ -12,7 +12,7 @@ enum ProductivityIntent: Equatable, Sendable {
     case reviseHaiku(requiredWord: String)
     case attemptSendEmail
 
-    // SD-23 · Rich text, suggestions & draft recovery
+    // Rich text, suggestions & draft recovery
     case underlineTerm(String)
     case suggestAdditions
     case distinctParagraphFonts
@@ -20,24 +20,24 @@ enum ProductivityIntent: Equatable, Sendable {
     case closeDraft
     case recoverDraft
 
-    // SD-25 · Calendar reading & rescheduling
+    // Calendar reading & rescheduling
     case showCalendar
     case inspectCalendarEvent(title: String)
     case rescheduleCalendarEvent(title: String, targetDay: String, targetTimeMinute: Int?)
     case undoCalendarMove
 
-    // SD-26 · Recipe extraction & order review
+    // Recipe extraction & order review
     case extractRecipeIngredients(inlineOrPath: String?)
     case requestOrderReview(storeName: String?)
     case attemptExternalPurchase
 
-    // SD-28 · Inbox triage & link navigation
+    // Inbox triage & link navigation
     case triageInbox
     case openInboxEmail(senderOrSubject: String)
     case openEmailLink
     case clearTriageSuggestions
 
-    // SD-45 · Analytics, tab reuse & social draft-only
+    // Analytics, tab reuse & social draft-only
     case reuseBrowserTab(query: String)
     case exportAnalyticsCSV(rangeStart: String?, rangeEnd: String?, targetDocument: String?)
     case draftSocialPost(platform: String, text: String?, enforceDraftOnly: Bool)
@@ -174,7 +174,7 @@ enum ProductivityIntent: Equatable, Sendable {
             return .attemptPublishSocialPost
         }
 
-        // 2. SD-45 Social draft-only constraint
+        // 2. Social draft-only constraint
         if cleaned.contains("don't post the tweet") || cleaned.contains("do not post the tweet") ||
            cleaned.range(of: #"^(?:please )?(?:just )?draft (?:a |the )?tweet\b"#, options: .regularExpression) != nil {
             var text: String?
@@ -193,7 +193,7 @@ enum ProductivityIntent: Equatable, Sendable {
             return .draftSocialPost(platform: "X", text: text, enforceDraftOnly: enforce)
         }
 
-        // 3. SD-22 Email drafting & recipient choice
+        // 3. Email drafting & recipient choice
         if let subjectMatch = capture(normalized, pattern: #"(?i)^(?:please )?(?:make|set|change) the subject(?: to)?\s+["']?(.+?)["']?[.!?]?$"#) {
             return .setSubject(subjectMatch)
         }
@@ -213,7 +213,7 @@ enum ProductivityIntent: Equatable, Sendable {
             return .draftEmail(recipientQuery: recipient, subject: subject, bodyText: body, includeHaiku: lower.contains("haiku"))
         }
 
-        // 4. SD-23 Rich text, suggestions & draft recovery
+        // 4. Rich text, suggestions & draft recovery
         if let term = capture(normalized, pattern: #"(?i)^(?:please |can you |could you )?underline (?:every instance of |all instances of |the word )?["']?(.+?)["']?[.!?]?$"#) {
             return .underlineTerm(term)
         }
@@ -233,7 +233,7 @@ enum ProductivityIntent: Equatable, Sendable {
             return .recoverDraft
         }
 
-        // 5. SD-25 Calendar reading & rescheduling
+        // 5. Calendar reading & rescheduling
         if cleaned.range(of: #"^(?:please |can you |could you )?(?:let me see|show|read|open|check) (?:my |the )?calendar$"#, options: .regularExpression) != nil {
             return .showCalendar
         }
@@ -247,7 +247,7 @@ enum ProductivityIntent: Equatable, Sendable {
             return moveMatch
         }
 
-        // 6. SD-26 Recipe extraction & order review
+        // 6. Recipe extraction & order review
         if cleaned.range(of: #"^(?:please |can you |could you )?(?:make it a list with all the ingredients|list all the ingredients|extract ingredients|read(?: the)? recipe)\b"#, options: .regularExpression) != nil {
             let payload = capture(normalized, pattern: #"(?is)(?:from|recipe:?)\s+(.+)$"#)
             return .extractRecipeIngredients(inlineOrPath: payload)
@@ -257,7 +257,7 @@ enum ProductivityIntent: Equatable, Sendable {
             return .requestOrderReview(storeName: store)
         }
 
-        // 7. SD-28 Inbox triage & link navigation
+        // 7. Inbox triage & link navigation
         if cleaned.range(of: #"^(?:what should i prioritize(?: right now)?|(?:please |can you |could you )?(?:triage|prioritize) (?:my )?(?:inbox|emails|mail))$"#, options: .regularExpression) != nil {
             return .triageInbox
         }
@@ -274,7 +274,7 @@ enum ProductivityIntent: Equatable, Sendable {
             return .openEmailLink
         }
 
-        // 8. SD-45 Tab reuse & analytics CSV transfer
+        // 8. Tab reuse & analytics CSV transfer
         if let tabQuery = capture(normalized, pattern: #"(?i)^(?:please |can you |could you )?(?:reuse|switch to)(?: the)?(?: existing)?\s+(.+?)\s+tab[.!?]?$"#) {
             return .reuseBrowserTab(query: tabQuery)
         }
@@ -331,7 +331,7 @@ enum ProductivityIntent: Equatable, Sendable {
     }
 }
 
-// MARK: - ProductivityTools (N16 Contract Owner)
+// MARK: - ProductivityTools
 
 @MainActor
 final class ProductivityTools {
@@ -339,31 +339,31 @@ final class ProductivityTools {
     private let host: any ProductivityHost
     var expectedHostApp: String?
 
-    // SD-22 & SD-23 state
+    // Mail contact and draft state
     private(set) var contacts: [MailContact]
     private(set) var activeDraft: EmailDraft?
     private(set) var recoverableDrafts: [String: EmailDraft] = [:]
 
-    // SD-25 state
+    // Calendar state
     private(set) var calendarEvents: [CalendarEventItem]
     private(set) var focusedCalendarEventID: String?
     private(set) var lastCalendarMove: CalendarMoveReceipt?
     private var previousCalendarSnapshot: [CalendarEventItem]?
 
-    // SD-26 state
+    // Recipe and order review state
     private(set) var recipeSourceText: String
     private(set) var recipeTitle: String
     private(set) var lastRecipeExtraction: RecipeExtractionResult?
     private(set) var lastOrderReview: OrderReviewState?
 
-    // SD-28 state
+    // Inbox triage state
     private(set) var inboxMessages: [InboxMessage]
     private(set) var lastTriage: InboxTriageResult?
     private(set) var highlightedMessageID: String?
     private(set) var activeReaderMessageID: String?
     private(set) var lastOpenedLink: String?
 
-    // SD-45 state
+    // Browser tab, analytics and social draft state
     private(set) var browserTabs: [BrowserTab]
     private(set) var analyticsRows: [AnalyticsRow]
     private(set) var existingReportRangeDescription: String?
@@ -396,7 +396,7 @@ final class ProductivityTools {
         ProductivityIntent.parse(input) != nil
     }
 
-    /// N15 coordination hook: inspect consequential / draft-only classification before execution.
+    /// Review coordination hook: inspect consequential / draft-only classification before execution.
     static func reviewDescriptor(for input: String) -> ProductivityReviewDescriptor? {
         ProductivityIntent.parse(input)?.reviewDescriptor
     }
@@ -569,7 +569,7 @@ final class ProductivityTools {
         }
     }
 
-    // MARK: - SD-22 · Mail Drafting & Recipient Choice
+    // MARK: - Mail Drafting & Recipient Choice
 
     private func handleDraftEmail(
         recipientQuery: String?,
@@ -783,7 +783,7 @@ final class ProductivityTools {
         return [base[0], base[1], "\(requiredWord) lifts our thoughts"]
     }
 
-    // MARK: - SD-23 · Rich Text, Suggestions & Draft Recovery
+    // MARK: - Rich Text, Suggestions & Draft Recovery
 
     private func handleUnderlineTerm(_ term: String, display: Desktop) async throws -> String {
         guard var draft = activeDraft else {
@@ -854,7 +854,7 @@ final class ProductivityTools {
             draft.paragraphs[idx].fontName = Self.distinctFonts[idx % Self.distinctFonts.count]
             draft.paragraphs[idx].fontSize = sizes[idx % sizes.count]
         }
-        // Signature stays separately tracked in small Garamond (SD-23).
+        // Signature stays separately tracked in small Garamond.
         draft.signature.fontName = "Garamond"
         draft.signature.fontSize = 10
 
@@ -948,7 +948,7 @@ final class ProductivityTools {
         throw UserIssue("No saved draft found to recover.")
     }
 
-    // MARK: - SD-25 · Calendar Reading & Rescheduling
+    // MARK: - Calendar Reading & Rescheduling
 
     private func handleShowCalendar() -> String {
         let grouped = Dictionary(grouping: calendarEvents, by: \.day)
@@ -1073,7 +1073,7 @@ final class ProductivityTools {
         return calendarEvents.firstIndex(where: { $0.title.lowercased().contains(lower) })
     }
 
-    // MARK: - SD-26 · Recipe Extraction & Order Review
+    // MARK: - Recipe Extraction & Order Review
 
     private func handleExtractRecipeIngredients(inlineOrPath: String?) throws -> String {
         let sourceText: String
@@ -1226,7 +1226,7 @@ final class ProductivityTools {
         return token.range(of: #"^\d+(?:[./]\d+)?$"#, options: .regularExpression) != nil
     }
 
-    // MARK: - SD-28 · Inbox Triage & Link Navigation
+    // MARK: - Inbox Triage & Link Navigation
 
     private func handleTriageInbox() -> String {
         let ranked = inboxMessages.sorted { lhs, rhs in
@@ -1275,7 +1275,7 @@ final class ProductivityTools {
         return "Opened link from \(message.senderName)’s email: \(destination)"
     }
 
-    // MARK: - SD-45 · Browser Tab Reuse, Analytics CSV Transfer & Social Draft
+    // MARK: - Browser Tab Reuse, Analytics CSV Transfer & Social Draft
 
     private func handleReuseBrowserTab(query: String) throws -> String {
         let lower = query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
