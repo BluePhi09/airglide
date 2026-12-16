@@ -21,7 +21,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Show the toolchain
@@ -35,7 +35,7 @@ jobs:
         run: ./build.sh
       - name: Keep the app
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Airglide-Mac
           path: dist/Airglide-Mac.zip
@@ -45,7 +45,7 @@ jobs:
         run: ./scripts/pointer-sweep.sh dist/pointer-sweep
       - name: Keep the pointer sweep record
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pointer-sweep
           path: dist/pointer-sweep

@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release
@@ -22,12 +24,11 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
       # The first release's page was shared widely, so its download always serves the newest build.
       FIRST: v0.1.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Check the tag
@@ -56,7 +57,15 @@ jobs:
           done
           hdiutil verify dist/Airglide-Mac.dmg
           (cd dist && shasum -a 256 Airglide-Mac.dmg Airglide-Mac.zip | tee SHA256SUMS.txt)
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            dist/Airglide-Mac.dmg
+            dist/Airglide-Mac.zip
       - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           assets=(dist/Airglide-Mac.dmg dist/Airglide-Mac.zip dist/SHA256SUMS.txt)
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -68,24 +77,23 @@ jobs:
           fi
       - name: Point the first release's download at this build
         if: ${{ env.TAG != env.FIRST }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$FIRST" >/dev/null 2>&1 || exit 0
-          mkdir -p dist/first
           original="Airglide-Mac-${FIRST#v}.dmg"
-          if ! gh release view "$FIRST" --json assets -q '.assets[].name' | grep -x "$original" >/dev/null; then
-            gh release download "$FIRST" -p Airglide-Mac.dmg -D dist/first
-            mv dist/first/Airglide-Mac.dmg "dist/first/$original"
-            gh release upload "$FIRST" "dist/first/$original"
+          if gh release view "$FIRST" --json assets -q '.assets[].name' | grep -Fx "$original" >/dev/null; then
+            gh release delete-asset "$FIRST" "$original" -y
           fi
-          gh release upload "$FIRST" dist/Airglide-Mac.dmg --clobber
-          gh release view "$FIRST" --json body -q .body > dist/first/body.md
-          awk '/<!-- latest-build -->/ { skip = 1 } !skip { print } /<!-- \/latest-build -->/ { skip = 0 }' \
-            dist/first/body.md > dist/first/rest.md
-          {
-            echo "<!-- latest-build -->"
-            echo "> **update:** \`Airglide-Mac.dmg\` below is now airglide ${TAG#v}, the latest build. see [what changed](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG). the original ${FIRST#v} build, with the sha256 below, is still here as \`$original\`."
-            echo "<!-- /latest-build -->"
-            echo
-            sed '/./,$!d' dist/first/rest.md
-          } > dist/first/notes.md
+          gh release upload "$FIRST" dist/Airglide-Mac.dmg dist/SHA256SUMS.txt --clobber
+          sha=$(shasum -a 256 dist/Airglide-Mac.dmg)
+          sha=${sha%% *}
+          mkdir -p dist/first
+          cat > dist/first/notes.md <<EOF
+          > **update:** this page now serves the newest build, airglide ${TAG#v} (sha256 \`$sha\`), built by github actions from tag [$TAG](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG). see what changed there. you can check the download with \`shasum -a 256 Airglide-Mac.dmg\` or \`gh attestation verify Airglide-Mac.dmg -R $GITHUB_REPOSITORY\`.
+
+          airglide for apple silicon macs on macos 14 or later. early beta.
+
+          open \`Airglide-Mac.dmg\` and drag airglide into applications. the build is ad hoc signed, so macos asks you to approve it the first time: system settings, privacy & security, open anyway.
+          EOF
           gh release edit "$FIRST" --notes-file dist/first/notes.md
