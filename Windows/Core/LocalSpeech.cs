@@ -105,6 +105,54 @@ static class WhisperArtefacts
         Regex.Replace(Regex.Replace(text.ToLowerInvariant(), @"[^\p{L}\p{N}']+", " ", RegexOptions.CultureInvariant), @"\s+", " ").Trim();
 }
 
+/// Whisper sometimes loops on a word or a short phrase: "Draw Draw Draw Draw Draw" for "Draw a clock". Such a
+/// decode failed; it is not a request. A word said twice on purpose, "that that" or "go go", is not a loop.
+static class WhisperRepeats
+{
+    /// The most words in a phrase that counts as looping, and how many times in a row makes a loop.
+    public const int LongestPhrase = 4, Times = 3;
+
+    /// True when one word, or a phrase of up to four words, comes three or more times in a row, whatever the case
+    /// and punctuation.
+    public static bool Loops(string text)
+    {
+        var words = TaskCompleteness.Words(text);
+        for (int length = 1; length <= LongestPhrase; length++)
+            for (int start = 0; start + length * Times <= words.Count; start++)
+                if (Repeats(words, start, length) >= Times) return true;
+        return false;
+    }
+
+    /// The word or phrase the whole text repeats three or more times, or nothing.
+    public static string? Unit(string text)
+    {
+        var words = TaskCompleteness.Words(text);
+        for (int length = 1; length <= LongestPhrase && length * Times <= words.Count; length++)
+            if (words.Count % length == 0 && Repeats(words, 0, length) == words.Count / length)
+                return string.Join(' ', words.Take(length));
+        return null;
+    }
+
+    static int Repeats(List<string> words, int start, int length)
+    {
+        int times = 1;
+        for (int next = start + length; next + length <= words.Count; next += length, times++)
+            for (int i = 0; i < length; i++)
+                if (words[next + i] != words[start + i]) return times;
+        return times;
+    }
+}
+
+/// How whisper-cli decodes one utterance. Default is what every utterance gets. Retry decodes an utterance again
+/// after a decode that looped: the whole 30-second audio window instead of one sized to the phrase, a beam search,
+/// the temperature fallback on and no earlier text carried in, each of which works against a loop.
+sealed record WhisperSettings(bool Beam = false, bool FullContext = false, bool Fallback = false, bool NoCarriedText = false,
+    string? Prompt = null)
+{
+    public static readonly WhisperSettings Default = new();
+    public static readonly WhisperSettings Retry = new(Beam: true, FullContext: true, Fallback: true, NoCarriedText: true);
+}
+
 /// The platform half of the local engine: the live microphone.
 interface LocalSpeechMicrophone
 {
@@ -145,8 +193,11 @@ sealed partial class LocalSpeech
     public TimeSpan TypedSwitchGuard = TimeSpan.FromMilliseconds(350);
     /// Marks the end of each utterance and its transcript when Airglide runs with --timings.
     public Timings? Timing { get; set; } = Timings.Active;
+    /// Called with the words of an utterance that still looped when decoded again. Nothing runs.
+    public Action<string>? OnMisheard { get; set; }
+    public const string SayAgain = "Didn’t catch that. Say it again.";
 
-    readonly Transcriber transcriber;
+    readonly Transcriber transcriber, retry;
     readonly bool realtimeFilePlayback;
     readonly LocalSpeechMicrophone? microphone;
     readonly TranscriptDeduplicator deduplicator;
@@ -162,9 +213,11 @@ sealed partial class LocalSpeech
                        TranscriptDeduplicator? deduplicator = null,
                        HostPlaybackGate? playbackGate = null,
                        SpeechErrorPolicy? errorPolicy = null,
-                       LocalSpeechMicrophone? microphone = null)
+                       LocalSpeechMicrophone? microphone = null,
+                       Transcriber? retry = null)
     {
         this.transcriber = transcriber ?? Transcribe;
+        this.retry = retry ?? TranscribeAgain;
         this.realtimeFilePlayback = realtimeFilePlayback;
         Locale = locale;
         this.deduplicator = deduplicator ?? new TranscriptDeduplicator();
@@ -350,6 +403,24 @@ sealed partial class LocalSpeech
                 if (token != generation || stopped.IsCancellationRequested) return;
                 Timing?.Recognised(raw);
                 errorPolicy.RecordSuccess();
+                // A decode that only repeats a word or a short phrase is decoded once more with settings that break
+                // the loop. A loop again runs nothing. A repeated stop word still stops.
+                if (WhisperRepeats.Loops(raw))
+                {
+                    if (WhisperRepeats.Unit(raw) is { } unit && TaskCompleteness.IsStopPhrase(unit)) raw = unit;
+                    else
+                    {
+                        Timing?.Decoded(model);
+                        raw = await retry(samples, rate, model, language, stopped);
+                        if (token != generation || stopped.IsCancellationRequested) return;
+                        Timing?.Recognised(raw);
+                        if (WhisperRepeats.Loops(raw))
+                        {
+                            if (!(typedGuardUntil is { } typed && VoiceClock.Now < typed)) OnMisheard?.Invoke(raw.Trim());
+                            return;
+                        }
+                    }
+                }
                 string trimmed = WhisperArtefacts.Clean(raw, voicedSeconds, loudest) ?? "";
                 if (trimmed.Length == 0) return;
 
@@ -401,14 +472,17 @@ sealed partial class LocalSpeech
     public static int AudioContext(int sampleCount, double rate) =>
         Math.Min(1500, Math.Max(384, (int)(sampleCount / rate * 50) + 120));
 
-    public static List<string> WhisperArguments(string model, string audioPath, int context, string? language = null)
+    public static List<string> WhisperArguments(string model, string audioPath, int context, string? language = null,
+                                                WhisperSettings? settings = null)
     {
-        var args = new List<string>
-        {
-            "-m", model, "-ng", "-np", "-nt", "-nf",
-            "-bs", "1", "-bo", "1", "-t", Threads.ToString(CultureInfo.InvariantCulture),
-            "-ac", context.ToString(CultureInfo.InvariantCulture)
-        };
+        settings ??= WhisperSettings.Default;
+        var args = new List<string> { "-m", model, "-ng", "-np", "-nt" };
+        if (!settings.Fallback) args.Add("-nf");
+        string beam = settings.Beam ? "5" : "1";
+        args.AddRange(new[] { "-bs", beam, "-bo", beam, "-t", Threads.ToString(CultureInfo.InvariantCulture) });
+        if (!settings.FullContext) args.AddRange(new[] { "-ac", context.ToString(CultureInfo.InvariantCulture) });
+        if (settings.NoCarriedText) args.AddRange(new[] { "-mc", "0" });
+        if (settings.Prompt is { Length: > 0 } prompt) args.AddRange(new[] { "--prompt", prompt });
         if (!string.IsNullOrEmpty(language)) args.AddRange(new[] { "-l", language });
         args.Add(audioPath);
         return args;
@@ -417,8 +491,17 @@ sealed partial class LocalSpeech
     public static Task<string> Transcribe(float[] samples, double rate, string model, CancellationToken token = default) =>
         Transcribe(samples, rate, model, null, token);
 
+    /// The second decode of an utterance whose first decode looped.
+    public static Task<string> TranscribeAgain(float[] samples, double rate, string model, string? language,
+                                               CancellationToken token = default) =>
+        Transcribe(samples, rate, model, language, WhisperSettings.Retry, token);
+
+    public static Task<string> Transcribe(float[] samples, double rate, string model, string? language,
+                                          CancellationToken token = default) =>
+        Transcribe(samples, rate, model, language, WhisperSettings.Default, token);
+
     public static async Task<string> Transcribe(float[] samples, double rate, string model, string? language,
-                                                CancellationToken token = default)
+                                                WhisperSettings settings, CancellationToken token = default)
     {
         // Writing the audio, finding the decoder and starting it all happen off the caller's thread.
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
@@ -429,7 +512,7 @@ sealed partial class LocalSpeech
             WriteAudio(url, samples, rate);
             // Short utterances need only a fraction of Whisper's 30-second context.
             int context = AudioContext(samples.Length, rate);
-            var args = WhisperArguments(model, url, context, language);
+            var args = WhisperArguments(model, url, context, language, settings);
             byte[] output = await LocalProcess.Whisper.Run(args, token).ConfigureAwait(false);
             string text = Encoding.UTF8.GetString(output).Trim();
             // The decoder labels a sound that is not speech in brackets, such as [BLANK_AUDIO].
