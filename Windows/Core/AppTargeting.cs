@@ -750,24 +750,42 @@ sealed class AppLaunchCoordinator
         WorkspaceDriver driver, CancellationToken token = default)
     {
         string key = target.Bundle.ToLowerInvariant();
-        if (active.TryGetValue(key, out var existing) && existing.Task is { } running)
+        // A launch can run off the interface thread, so the launches in flight are kept under a lock.
+        Task<AppLaunchOutcome>? running = null;
+        var repeatEvent = new LaunchEvent.RepeatRequestObserved(prompt ?? target.Name, true);
+        var slot = new InFlight(target);
+        lock (active)
         {
-            var repeatEvent = new LaunchEvent.RepeatRequestObserved(prompt ?? target.Name, true);
-            existing.RepeatEvents.Add(repeatEvent);
+            if (active.TryGetValue(key, out var existing) && existing.Task is { } task)
+            {
+                running = task;
+                lock (existing.RepeatEvents) existing.RepeatEvents.Add(repeatEvent);
+            }
+            else active[key] = slot;
+        }
+        if (running != null)
+        {
             var outcome = await running;
             if (!outcome.Events.Contains(repeatEvent))
                 outcome = outcome with { Events = outcome.Events.Append(repeatEvent).ToList() };
             return outcome;
         }
 
-        var slot = new InFlight(target);
-        active[key] = slot;
         try
         {
             slot.Task = PerformOpen(target, bounds, policy ?? AppLaunchPolicy.Default, driver, slot, token);
             return await slot.Task;
         }
-        finally { active.Remove(key); }
+        finally
+        {
+            lock (active)
+                if (active.TryGetValue(key, out var held) && held == slot) active.Remove(key);
+        }
+    }
+
+    static List<LaunchEvent> Repeats(InFlight slot)
+    {
+        lock (slot.RepeatEvents) return slot.RepeatEvents.ToList();
     }
 
     static async Task<AppLaunchOutcome> PerformOpen(AppTarget target, CGRect bounds, AppLaunchPolicy policy,
@@ -899,7 +917,7 @@ sealed class AppLaunchCoordinator
                         events.Add(new LaunchEvent.Recovered(wrong, target.Bundle, handle.Pid));
                         recovered = true;
                     }
-                    return new AppLaunchOutcome(target, handle, content, events.Concat(slot.RepeatEvents).ToList(),
+                    return new AppLaunchOutcome(target, handle, content, events.Concat(Repeats(slot)).ToList(),
                         reusedProcess, recovered);
                 }
                 case WindowContentState.WrongApp wrongApp:
@@ -948,7 +966,7 @@ sealed class AppLaunchCoordinator
                     break;
                 case WindowContentState.ExistingTabMismatch:
                     RecordContent(content);
-                    return new AppLaunchOutcome(target, handle, content, events.Concat(slot.RepeatEvents).ToList(),
+                    return new AppLaunchOutcome(target, handle, content, events.Concat(Repeats(slot)).ToList(),
                         reusedProcess, observedWrongBundle != null);
             }
 

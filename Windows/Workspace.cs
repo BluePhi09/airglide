@@ -127,15 +127,20 @@ sealed partial class Desktop
         OpenApp(named.GetValueOrDefault(app) ?? AppTarget.ResolveOrFail("open " + app)
             ?? throw new UserIssue($"Couldn’t find an installed app named “{app}”."), token);
 
-    /// Brings an app to the front of this display and marks its window.
-    public async Task<Result> OpenApp(AppTarget target, CancellationToken token)
+    /// Brings an app to the front of this display and marks its window. Started is called once Windows
+    /// has started the app or found it running.
+    public async Task<Result> OpenApp(AppTarget target, CancellationToken token, Action? started = null)
     {
         string message = "";
         await Exclusive(async () =>
         {
             // The bar keeps the foreground until the app takes it: Windows only lets the
             // foreground process hand the foreground to the window it opens.
-            var outcome = await target.OpenWithOutcome(this, token: token);
+            // The launch and the wait for its window run off the interface thread, so nothing Windows, the app
+            // or a first look-up takes can hold the interface: the app index, activation, UI Automation.
+            var bounds = DisplayBounds;
+            var outcome = await Task.Run(() => AppLaunchCoordinator.Shared.Open(target.Canonical(), bounds, null, null,
+                new LiveWorkspaceDriver { Started = started }, token), token);
             if (outcome.Content is WindowContentState.ExistingTabMismatch mismatch)
                 throw new UserIssue($"{target.Name} is open to “{mismatch.ActualTitle}” instead of “{mismatch.ExpectedTitle}”.");
             if (outcome.Content is WindowContentState.Usable usable)

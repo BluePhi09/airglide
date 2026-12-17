@@ -46,7 +46,7 @@ static class OpenAppChecks
                 return;
             }
             Checks.Check(reply is "Opened Calculator" or "Switched to Calculator" or "Started Calculator. It is taking a while to show." &&
-                replied < 7000, $"Opening Calculator answers within its limit ({replied} ms: {reply})");
+                replied < session.OpenLimit.TotalMilliseconds + 1000, $"Opening Calculator answers within its limit ({replied} ms: {reply})");
             Checks.Check(gap < 500, $"The interface keeps running while an app opens (longest pause {gap} ms)");
         }
         finally

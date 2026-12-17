@@ -58,7 +58,8 @@ static partial class Calculator
         string app = Path.Combine(Environment.SystemDirectory, "calc.exe");
         if (!File.Exists(app)) return null;
         nint before = GetForegroundWindow();
-        try { Process.Start(new ProcessStartInfo(app) { UseShellExecute = true })?.Dispose(); }
+        // The shell starts Calculator on a thread of its own, so the interface never waits on the launch.
+        try { await Task.Run(() => Process.Start(new ProcessStartInfo(app) { UseShellExecute = true })?.Dispose(), token); }
         catch (System.ComponentModel.Win32Exception) { return null; }
         // A first launch can take several seconds before Calculator is in front with its buttons.
         var launch = Stopwatch.StartNew();

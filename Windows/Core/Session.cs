@@ -74,6 +74,9 @@ interface ISessionDesktop
     bool InFront(AppTarget target, Desktop display);
     /// Brings an app to the front of a display, launching it when it is not running.
     Task<Result> Open(AppTarget target, Desktop display, CancellationToken token);
+    /// The same, calling started once Windows has started the app or found it running, so a request that stops
+    /// waiting can say the app is on its way.
+    Task<Result> Open(AppTarget target, Desktop display, Action started, CancellationToken token) => Open(target, display, token);
     /// The visible controls of an app on a display, only those named like the label when one is given.
     Task<IReadOnlyList<ISessionControl>> Scan(int pid, Desktop display, string? label, CancellationToken token);
     /// The one control a "where is …" request means, or nothing.
@@ -1629,13 +1632,32 @@ sealed class Session
             Timing?.Action(worker.Id, "open");
             try
             {
-                var opened = await Desktop.Open(target, display, token);
+                // The request answers within its limit. When the app has not shown in time its confirmation stops, so
+                // the desktop is free for the next request, and the reply says whether the app was started.
+                var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var stop = limit.Token;
+                int started = 0;
+                var opening = Desktop.Open(target, display, () => Interlocked.Exchange(ref started, 1), stop);
+                var waited = Sleep((int)OpenLimit.TotalMilliseconds, stop);
+                if (await Task.WhenAny(opening, waited) != opening)
+                {
+                    token.ThrowIfCancellationRequested();
+                    limit.Cancel();
+                    _ = opening.ContinueWith(done => { _ = done.Exception; limit.Dispose(); }, TaskScheduler.Default);
+                    return new Result(Volatile.Read(ref started) == 1 ? $"Started {target.Name}. It is taking a while to show."
+                        : $"Couldn’t open {target.Name} in time. Try again.");
+                }
+                limit.Dispose();
+                var opened = await opening;
                 token.ThrowIfCancellationRequested();
                 if (!Desktop.Unchanged(display)) throw new UserIssue("The display changed. Try again on the current screen.");
                 return opened;
             }
             finally { inputLane.DidChangeDesktop(); }
         }, token);
+
+    /// How long a request to open an app waits for it to show in front before it answers.
+    public TimeSpan OpenLimit { get; set; } = TimeSpan.FromSeconds(6);
 
     async Task<Step> InsertText(FocusedEdit edit, Worker worker, Desktop display, StepOrigin origin, CancellationToken token)
     {
@@ -1934,10 +1956,29 @@ sealed class Session
             if (takeover.ExplicitHumanControl) throw new UserIssue("You have control.");
             await Confirm(new Step("done", Tools.Progress(command.Action)), worker, token, origin, command: command);
             Timing?.Action(worker.Id, command.Action);
-            try { return (await Desktop.Perform(command, worker, display, token)).Message; }
+            try
+            {
+                if (command.Action != "calculate") return (await Desktop.Perform(command, worker, display, token)).Message;
+                // Calculator answers within its limit. Past it the entry stops, so the session is free for the next request.
+                var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var stop = limit.Token;
+                var entering = Desktop.Perform(command, worker, display, stop);
+                if (await Task.WhenAny(entering, Sleep((int)CalculateLimit.TotalMilliseconds, stop)) != entering)
+                {
+                    token.ThrowIfCancellationRequested();
+                    limit.Cancel();
+                    _ = entering.ContinueWith(done => { _ = done.Exception; limit.Dispose(); }, TaskScheduler.Default);
+                    return "Calculator didn’t take the sum in time. Try again.";
+                }
+                limit.Dispose();
+                return (await entering).Message;
+            }
             finally { inputLane.DidChangeDesktop(); }
         }, token);
     }
+
+    /// How long a calculation entered in Calculator may take, opening Calculator included.
+    public TimeSpan CalculateLimit { get; set; } = TimeSpan.FromSeconds(10);
 
     async Task<Step> RunTool(Worker worker, Profile? config, Desktop display, StepOrigin origin, CancellationToken token)
     {

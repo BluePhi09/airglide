@@ -74,6 +74,13 @@ sealed class FakeDesktop : ISessionDesktop
     public bool InFront(AppTarget target, Desktop display) => false;
     public Task<Result> Open(AppTarget target, Desktop display, CancellationToken token) =>
         Work("open " + target.Name)(new Worker(), token);
+    /// Whether Windows starts the app at once; its window still waits for the gate.
+    public bool Starts = true;
+    public Task<Result> Open(AppTarget target, Desktop display, Action started, CancellationToken token)
+    {
+        if (Starts) started();
+        return Open(target, display, token);
+    }
     /// How many searches still come back empty, as a window does that could not be read in time.
     public int EmptyScans;
     public int Scans;

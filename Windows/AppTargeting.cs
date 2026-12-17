@@ -249,6 +249,8 @@ sealed class ShellAppIndex : AppIndex
     readonly object gate = new();
     IReadOnlyList<AppEntry>? scanned;
     Task<IReadOnlyList<AppEntry>>? scanning;
+    // An app opens off the interface thread, so the identities found and adopted on the way are shared under this lock.
+    static readonly object identities = new();
     static readonly Dictionary<string, string> adopted = new(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<nint, (int Pid, string Bundle)> adoptedWindows = new();
     static readonly Dictionary<string, string> descriptions = new(StringComparer.OrdinalIgnoreCase);
@@ -332,22 +334,28 @@ sealed class ShellAppIndex : AppIndex
     {
         if (identity.Length == 0) return "";
         var installed = AppCatalog.Installed();
-        if (!ReferenceEquals(installed, canonicalFor))
+        lock (identities)
         {
-            canonical.Clear();
-            canonicalFor = installed;
+            if (!ReferenceEquals(installed, canonicalFor))
+            {
+                canonical.Clear();
+                canonicalFor = installed;
+            }
+            if (!canonical.TryGetValue((identity, name), out var result))
+                canonical[(identity, name)] = result = AppIdentity.Canonical(identity, installed, adopted, name);
+            return result;
         }
-        if (!canonical.TryGetValue((identity, name), out var result))
-            canonical[(identity, name)] = result = AppIdentity.Canonical(identity, installed, adopted, name);
-        return result;
     }
 
     public static string WindowIdentity(nint window, int pid)
     {
-        if (adoptedWindows.TryGetValue(window, out var kept))
+        (int Pid, string Bundle) kept;
+        bool held;
+        lock (identities) held = adoptedWindows.TryGetValue(window, out kept);
+        if (held)
         {
             if (kept.Pid == pid && AppWindows.ClassName(window).Length > 0) return kept.Bundle;
-            adoptedWindows.Remove(window);
+            lock (identities) adoptedWindows.Remove(window);
         }
         string raw = AppWindows.RawIdentity(window, pid);
         return raw.Length == 0 ? "" : Canonical(raw, Description(AppWindows.ProcessPath(pid)));
@@ -373,10 +381,16 @@ sealed class ShellAppIndex : AppIndex
     /// was asked for. From then on it counts as that app.
     public static void Adopt(string identity, string bundle)
     {
-        adopted[identity] = bundle;
-        canonical.Clear();
+        lock (identities)
+        {
+            adopted[identity] = bundle;
+            canonical.Clear();
+        }
     }
-    public static void AdoptWindow(nint window, int pid, string bundle) => adoptedWindows[window] = (pid, bundle);
+    public static void AdoptWindow(nint window, int pid, string bundle)
+    {
+        lock (identities) adoptedWindows[window] = (pid, bundle);
+    }
     public static bool IsListed(string identity) =>
         AppCatalog.Installed().Any(entry => string.Equals(entry.Bundle, identity, StringComparison.OrdinalIgnoreCase));
 
@@ -722,11 +736,15 @@ sealed class LiveWorkspaceDriver : WorkspaceDriver
     HashSet<nint> windowsBeforeLaunch = new();
     int launchedPid;
 
+    /// Called whenever the app is found running or Windows has been asked to start it.
+    public Action? Started { get; init; }
+
     public IReadOnlyList<RunningAppHandle> RunningApps(string bundle)
     {
         bundle = lastBundle = ShellAppIndex.Canonical(bundle);
         var handles = Find(bundle);
         if (handles.Count == 0 && Adopt(bundle)) handles = Find(bundle);
+        if (handles.Count > 0) Started?.Invoke();
         return handles;
     }
 
@@ -826,6 +844,7 @@ sealed class LiveWorkspaceDriver : WorkspaceDriver
             launchAt = clock.Elapsed;
             launchWall = DateTime.UtcNow;
             pid = launchedPid = await Task.Run(() => Launch(url), token);
+            Started?.Invoke();
         }
         // The shell returns before the app has a process of its own. Give it a moment.
         for (int i = 0; i < 30; i++)

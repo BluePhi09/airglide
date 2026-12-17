@@ -72,6 +72,9 @@ partial class Bar
 
         public Task<Result> Open(AppTarget target, Desktop display, CancellationToken token) => display.OpenApp(target,token);
 
+        public Task<Result> Open(AppTarget target, Desktop display, Action started, CancellationToken token) =>
+            display.OpenApp(target,token,started);
+
         public async Task<IReadOnlyList<ISessionControl>> Scan(int pid, Desktop display, string? label, CancellationToken token)
         {
             var found = await NativeControl.Scan(pid,display.DisplayBounds,label,display.FrontWindow,token: token);
