@@ -310,7 +310,7 @@ struct BenchSetup: Decodable {
     }
 }
 
-struct BenchList: Decodable {
+struct BenchRequestList: Decodable {
     let requests: [BenchEntry]
 
     /// The entries in the order they run: a follow-up right after the request it follows.
@@ -567,7 +567,7 @@ final class BenchRunner {
             + "launched by \(permissions.launched_by)")
         if options.probeOnly { exit(0) }
         guard let url = options.list, let data = try? Data(contentsOf: url),
-              let list = try? JSONDecoder().decode(BenchList.self, from: data) else {
+              let list = try? JSONDecoder().decode(BenchRequestList.self, from: data) else {
             log("cannot read the request list at \(options.list?.path ?? "(none)")")
             exit(2)
         }
@@ -624,7 +624,7 @@ final class BenchRunner {
         do { try await Task.sleep(for: duration) } catch {}
     }
 
-    private func plan(_ list: BenchList) -> [BenchItem] {
+    private func plan(_ list: BenchRequestList) -> [BenchItem] {
         let entries = list.ordered.filter { options.only.isEmpty || options.only.contains($0.id) }
         var items: [BenchItem] = []
         for pass in 1...options.passes {

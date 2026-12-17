@@ -26,7 +26,7 @@ final class BenchTests: XCTestCase {
           {"id": "lost", "say": "show my files", "setup": {"after": "missing"}}
         ]}
         """
-        let list = try JSONDecoder().decode(BenchList.self, from: Data(json.utf8))
+        let list = try JSONDecoder().decode(BenchRequestList.self, from: Data(json.utf8))
         XCTAssertEqual(list.ordered.map(\.id), ["hear", "bars", "pie", "lost"])
         let bars = try XCTUnwrap(list.requests.first { $0.id == "bars" }?.setup)
         XCTAssertEqual(bars.open, ["Preview"])
