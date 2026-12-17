@@ -12,7 +12,10 @@ interface SelectionSource
 /// before any of the current data is replaced.
 sealed partial class SelectionImport
 {
-    public static readonly SelectionImport Chart = new("chart selected table");
+    // Charting the selection reads only what the person selected and draws Airglide's own chart, so the ways people
+    // say it, and "chart select a table", which is how Whisper hears "chart selected table", are the command itself.
+    public static readonly SelectionImport Chart = new("chart selected table",
+        "chart select a table", "chart the selected table", "chart selection", "chart the selection", "chart this table");
     public static readonly SelectionImport Contacts = new("use selected contacts");
     public static readonly SelectionImport Calendar = new("use selected calendar");
     public static readonly SelectionImport Recipe = new("use selected recipe");
@@ -22,11 +25,17 @@ sealed partial class SelectionImport
         new[] { Chart, Contacts, Calendar, Recipe, Inbox, Analytics };
 
     public string RawValue { get; }
-    SelectionImport(string rawValue) => RawValue = rawValue;
+    /// Every phrase the offline grammar reads as this import, word for word, the raw value first.
+    public IReadOnlyList<string> Forms { get; }
+    SelectionImport(string rawValue, params string[] forms)
+    {
+        RawValue = rawValue;
+        Forms = forms.Prepend(rawValue).ToArray();
+    }
     public override string ToString() => RawValue;
 
-    /// The import a phrase names exactly, if any.
-    public static SelectionImport? From(string rawValue) => AllCases.FirstOrDefault(item => item.RawValue == rawValue);
+    /// The import a phrase names exactly, by any of its forms, if any.
+    public static SelectionImport? From(string rawValue) => AllCases.FirstOrDefault(item => item.Forms.Contains(rawValue));
 
     public static bool IsEmail(string value) =>
         Regex.IsMatch(value, @"\A[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\z", RegexOptions.CultureInvariant);
