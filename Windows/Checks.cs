@@ -9,6 +9,10 @@ namespace Airglide;
 sealed class CheckAttribute : Attribute
 {
     public int Order { get; init; }
+    /// Runs only when asked for by name with --only, never with the rest.
+    public bool Explicit { get; init; }
+    /// How long it may run before it fails as hung.
+    public int Minutes { get; init; } = 3;
 }
 
 static class Checks
@@ -73,6 +77,12 @@ static class Checks
 
     static async Task Suite()
     {
+        // --only <name> runs the marked checks whose name contains it, and nothing else.
+        if (Program.Option("--only") is string only)
+        {
+            await RunMarked(only);
+            return;
+        }
         Check(new Step("click",X:1,Y:0).Validate(false).Input,"Normalized screen edges");
         await CheckControls();
         Reject(()=>new Step("click",X:.1).Validate(false),"Missing coordinate");
@@ -172,25 +182,26 @@ static class Checks
     }
 
     // Runs every [Check] method in the app on the interface thread, in a stable order.
-    static async Task RunMarked()
+    static async Task RunMarked(string? only = null)
     {
         var marked = typeof(Checks).Assembly.GetTypes()
             .SelectMany(type=>type.GetMethods(BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.DeclaredOnly))
             .Select(method=>(method,check:method.GetCustomAttribute<CheckAttribute>()))
             .Where(item=>item.check!=null && item.method.GetParameters().Length==0)
+            .Where(item=>only==null ? !item.check!.Explicit : (item.method.DeclaringType!.Name+"."+item.method.Name).Contains(only,StringComparison.OrdinalIgnoreCase))
             .OrderBy(item=>item.check!.Order)
             .ThenBy(item=>item.method.DeclaringType!.FullName,StringComparer.Ordinal)
             .ThenBy(item=>item.method.Name,StringComparer.Ordinal).ToList();
-        foreach (var (method,_) in marked)
+        foreach (var (method,check) in marked)
         {
             string name=method.DeclaringType!.Name+"."+method.Name;
-            // A check that hangs fails after three minutes instead of holding the whole run.
+            // A check that hangs fails after its time, three minutes unless it says otherwise, instead of holding the whole run.
             try
             {
                 if (method.Invoke(null,null) is Task task)
                 {
-                    if (await Task.WhenAny(task,Task.Delay(TimeSpan.FromMinutes(3))) != task)
-                        throw new TimeoutException("The check did not finish within three minutes.");
+                    if (await Task.WhenAny(task,Task.Delay(TimeSpan.FromMinutes(check!.Minutes))) != task)
+                        throw new TimeoutException($"The check did not finish within {check.Minutes} minutes.");
                     await task;
                 }
             }

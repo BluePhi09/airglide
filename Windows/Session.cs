@@ -844,6 +844,7 @@ partial class Bar
     public string Reads => answer.Words;
     public bool Asking => review.IsVisible;
     public ReviewPanel? Review => review.Child as ReviewPanel;
+    internal Bubble Answer => answer;
     public List<Bar> Team => agents;
 }
 #endif

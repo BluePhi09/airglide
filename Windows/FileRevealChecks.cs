@@ -7,7 +7,7 @@ namespace Airglide;
 static class FileRevealChecks
 {
     // The File Explorer windows open now, each with its folder and selected files, from the shell's own list.
-    static List<(dynamic Window, string Folder, string[] Selected)> Explorers()
+    internal static List<(dynamic Window, string Folder, string[] Selected)> Explorers()
     {
         var found = new List<(dynamic, string, string[])>();
         if (Type.GetTypeFromProgID("Shell.Application") is not { } type) return found;
@@ -45,7 +45,7 @@ static class FileRevealChecks
     }
 
     // Closes the File Explorer windows that show a folder inside the scratch folder.
-    static void CloseUnder(string scratch)
+    internal static void CloseUnder(string scratch)
     {
         foreach (var (window, folder, _) in Explorers())
             if (folder.StartsWith(scratch, StringComparison.OrdinalIgnoreCase))

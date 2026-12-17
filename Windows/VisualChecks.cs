@@ -394,7 +394,7 @@ static class VisualChecks
     }
 
     /// The picture a drawing window holds, as RGBA pixels.
-    static (byte[] Rgba, int Width, int Height) Held(Window window)
+    internal static (byte[] Rgba, int Width, int Height) Held(Window window)
     {
         var picture = new System.Windows.Media.Imaging.FormatConvertedBitmap((System.Windows.Media.Imaging.BitmapSource)((Image)window.Content).Source,
             PixelFormats.Bgra32, null, 0);
@@ -405,7 +405,7 @@ static class VisualChecks
         return (pixels, width, height);
     }
 
-    static int Count((byte[] Rgba, int Width, int Height) image, CGRect box, Func<int, int, int, bool> test)
+    internal static int Count((byte[] Rgba, int Width, int Height) image, CGRect box, Func<int, int, int, bool> test)
     {
         int count = 0;
         for (int y = Math.Max(0, (int)box.MinY); y < Math.Min(image.Height, (int)Math.Ceiling(box.MaxY)); y++)
@@ -417,10 +417,10 @@ static class VisualChecks
         return count;
     }
 
-    static bool Dark(int r, int g, int b) => r < 110 && g < 110 && b < 110;
-    static bool Red(int r, int g, int b) => r > 150 && g < 130 && b < 130 && r - g > 60;
+    internal static bool Dark(int r, int g, int b) => r < 110 && g < 110 && b < 110;
+    internal static bool Red(int r, int g, int b) => r > 150 && g < 130 && b < 130 && r - g > 60;
     static bool Marked(int r, int g, int b) => r < 235 || g < 235 || b < 235;
-    static CGRect Around(CGPoint point, double reach) => new(point.X - reach, point.Y - reach, reach * 2, reach * 2);
+    internal static CGRect Around(CGPoint point, double reach) => new(point.X - reach, point.Y - reach, reach * 2, reach * 2);
 
     /// The display as it is now, with the bars and the pointer out of the way. `At` turns a point of the
     /// drawing's scene into a pixel of the capture. The window, as the display shows it, is kept with the report.

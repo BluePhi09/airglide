@@ -134,7 +134,7 @@ static class PointerChecks
     static nint Handle(Window window) => new System.Windows.Interop.WindowInteropHelper(window).Handle;
 
     // Where a window stands among the top-level windows, from the top.
-    static int Place(nint window)
+    internal static int Place(nint window)
     {
         int index = 0, found = -1;
         EnumWindows((each, _) =>
