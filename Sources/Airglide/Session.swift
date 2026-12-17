@@ -100,6 +100,9 @@ final class Session: ObservableObject {
     var appLaunch: (@MainActor (AppTarget) async throws -> Void)?
     /// Stands for the check that an app is in front with a window on this display, for tests with `appLaunch`.
     var appInFront: (@MainActor (AppTarget) -> Bool)?
+    /// The longest a wait for an app to come to the front goes between checks. An app becoming active or the launch
+    /// reporting back ends the wait sooner. Tests may lengthen it.
+    var frontCheckInterval: Duration = .milliseconds(50)
     private var closeTimes: [UUID: ContinuousClock.Instant] = [:]
     private var closeTasks: [UUID: Task<Void, Never>] = [:]
     /// The assistant that shows the task list, updated in place for each new list.
@@ -1492,6 +1495,8 @@ final class Session: ObservableObject {
                 return visible(front.processIdentifier)
             }
             if inFront() {
+                Timings.frontSeen(by: "already")
+                RequestReport.line("open \(target.name) already in front")
                 return Action(action: .done, message: "\(target.name) is already in front")
             }
             worker.progress = "Opening \(target.name)"
@@ -1503,17 +1508,24 @@ final class Session: ObservableObject {
     }
 
     /// Opens the app and returns once it is in front with a window on this display. The app can come to the front
-    /// before Launch Services reports the launch, so the front app is watched too. The launch is never waited on past
+    /// before Launch Services reports the launch, so the front app is watched too: checked as soon as an app becomes
+    /// active or the launch reports back, and otherwise every `frontCheckInterval`. The launch is never waited on past
     /// a deadline: a launch that never reports back ends the request with a message instead of holding it.
     private func bringToFront(_ target: AppTarget, display: Desktop, visible: @escaping @MainActor (pid_t) -> Bool,
                               inFront: @escaping @MainActor () -> Bool) async throws {
         let launch = LaunchProgress()
         let standIn = appLaunch
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: target.bundle)
+        let appState = running.isEmpty ? "not_running" : running.allSatisfy(\.isHidden) ? "hidden" : "running"
+        let asked = ContinuousClock.now
+        Timings.openAsked(appState)
+        RequestReport.line("open asked \(target.name) app \(appState)")
         let opening = Task { @MainActor in
             do {
                 if let standIn {
                     try await standIn(target)
                     launch.done = true
+                    FrontWake.wake()
                     return
                 }
                 let app = try await target.open(display: display)
@@ -1532,16 +1544,23 @@ final class Session: ObservableObject {
             } catch {
                 launch.error = error
             }
+            FrontWake.wake()
         }
         defer { opening.cancel() }
+        @MainActor func seen(by: String) {
+            Timings.frontSeen(by: by)
+            RequestReport.line("open \(target.name) seen in front by \(by) after \(TimingRecord.milliseconds(ContinuousClock.now - asked)) ms")
+        }
         let deadline = ContinuousClock.now + .seconds(15)
+        let interval = frontCheckInterval
+        var activated = false
         while true {
             try Task.checkCancellation()
-            if launch.done { return }
+            if launch.done { return seen(by: "launch") }
             if let error = launch.error { throw error }
-            if inFront() { return }
+            if inFront() { return seen(by: activated ? "activation" : "check") }
             guard ContinuousClock.now < deadline else { throw UserIssue("\(target.name) didn’t come to the front. Try again.") }
-            try await Task.sleep(for: .milliseconds(50))
+            activated = await FrontWake.wait(upTo: interval)
         }
     }
 

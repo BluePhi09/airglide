@@ -402,7 +402,7 @@ final class TimingsTests: XCTestCase {
         m.calls[0].host = "api.example.com"
         m.pause = .milliseconds(800)
         let line = TimingRecord(m, launch: launch).line
-        let expected = #"{"request":1,"launch":"launch1","time":"2027-01-15T07:59:57.700Z","source":"spoken","text":"click the blue button","route":"vision","outcome":"done","message":null,"reply_characters":12,"first_action_kind":"input","marks_ms":{"speech_start":0,"last_words":1500,"last_sound":1450,"deadline":2300,"judge_start":null,"judge_end":null,"end_of_speech":2300,"decode_start":null,"decode_end":null,"transcript":2300,"started":2302,"plan":4900,"pointer_shown":null,"review_shown":null,"review_resolved":null,"first_action":5100,"reply_shown":5600,"speech_started":null,"finished":5600},"durations_ms":{"last_words_to_end_of_speech":800,"last_words_to_deadline":800,"deadline_to_transcript":0,"judge":null,"decode":null,"end_of_speech_to_transcript":0,"last_sound_to_transcript":850,"transcript_to_started":2,"transcript_to_plan":2600,"plan_to_first_action":200,"plan_to_first_action_without_review":200,"end_of_speech_to_first_action":2800,"end_of_speech_to_first_action_without_review":2800,"last_sound_to_first_action":3650,"last_sound_to_first_action_without_review":3650,"transcript_to_first_action":2800,"reply_to_speech":null,"total":3300,"total_without_review":3300,"started_to_first_call":298,"model_wait":2300,"review_wait":0,"queue_wait":null,"key_read":0,"catalog_scan":0},"finals":[{"at_ms":1200,"text_changed":true},{"at_ms":1700,"text_changed":false}],"audio_ms":null,"catalog_scanned_while_judging":false,"reviews":0,"provider":"chat","model":"test-model","host":"api.example.com","model_calls":1,"screenshots":1,"captures":0,"ax_scans":0,"key_reads":0,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"tokens":{"usage":"reported","input":1500,"output":40,"cached_input":null,"cache_write":null,"reasoning":null,"total":null},"calls":[{"sent_ms":2600,"received_ms":4900,"duration_ms":2300,"status":200,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"instruction_characters":null,"build_ms":null,"key_read_ms":null,"capture_ms":null,"capture_width":null,"capture_height":null,"capture_jpeg_bytes":null,"scan_ms":null,"scan_controls":null,"first_byte_ms":null,"http_ms":null,"dns_ms":null,"connect_ms":null,"tls_ms":null,"reused_connection":null,"protocol":null,"usage":"reported","input_tokens":1500,"output_tokens":40,"cached_input_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null,"total_tokens":null}],"action_pace":"Standard","automatic_actions":false,"speech_engine":"apple","pause":"normal","pause_ms":800,"options":[],"app_version":"9.9.9","macos":"Version 15.0 (Build 24A335)","hardware":"Mac15,3","chip":"Apple M3"}"#
+        let expected = #"{"request":1,"launch":"launch1","time":"2027-01-15T07:59:57.700Z","source":"spoken","text":"click the blue button","route":"vision","outcome":"done","message":null,"reply_characters":12,"first_action_kind":"input","open_app_state":null,"front_seen_by":null,"marks_ms":{"speech_start":0,"last_words":1500,"last_sound":1450,"deadline":2300,"judge_start":null,"judge_end":null,"end_of_speech":2300,"decode_start":null,"decode_end":null,"transcript":2300,"started":2302,"plan":4900,"open_asked":null,"front_seen":null,"pointer_shown":null,"review_shown":null,"review_resolved":null,"first_action":5100,"reply_shown":5600,"speech_started":null,"finished":5600},"durations_ms":{"last_words_to_end_of_speech":800,"last_words_to_deadline":800,"deadline_to_transcript":0,"judge":null,"decode":null,"end_of_speech_to_transcript":0,"last_sound_to_transcript":850,"transcript_to_started":2,"transcript_to_plan":2600,"plan_to_first_action":200,"plan_to_first_action_without_review":200,"plan_to_open_asked":null,"open_asked_to_front_seen":null,"front_seen_to_reply":null,"end_of_speech_to_first_action":2800,"end_of_speech_to_first_action_without_review":2800,"last_sound_to_first_action":3650,"last_sound_to_first_action_without_review":3650,"transcript_to_first_action":2800,"reply_to_speech":null,"total":3300,"total_without_review":3300,"started_to_first_call":298,"model_wait":2300,"review_wait":0,"queue_wait":null,"key_read":0,"catalog_scan":0},"finals":[{"at_ms":1200,"text_changed":true},{"at_ms":1700,"text_changed":false}],"audio_ms":null,"catalog_scanned_while_judging":false,"reviews":0,"provider":"chat","model":"test-model","host":"api.example.com","model_calls":1,"screenshots":1,"captures":0,"ax_scans":0,"key_reads":0,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"tokens":{"usage":"reported","input":1500,"output":40,"cached_input":null,"cache_write":null,"reasoning":null,"total":null},"calls":[{"sent_ms":2600,"received_ms":4900,"duration_ms":2300,"status":200,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"instruction_characters":null,"build_ms":null,"key_read_ms":null,"capture_ms":null,"capture_width":null,"capture_height":null,"capture_jpeg_bytes":null,"scan_ms":null,"scan_controls":null,"first_byte_ms":null,"http_ms":null,"dns_ms":null,"connect_ms":null,"tls_ms":null,"reused_connection":null,"protocol":null,"usage":"reported","input_tokens":1500,"output_tokens":40,"cached_input_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null,"total_tokens":null}],"action_pace":"Standard","automatic_actions":false,"speech_engine":"apple","pause":"normal","pause_ms":800,"options":[],"app_version":"9.9.9","macos":"Version 15.0 (Build 24A335)","hardware":"Mac15,3","chip":"Apple M3"}"#
         XCTAssertEqual(line, expected)
         XCTAssertNotNil(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
     }
@@ -808,6 +808,66 @@ final class TimingsTests: XCTestCase {
         let records = try lines.records()
         XCTAssertEqual(records.count, 1)
         XCTAssertTrue((records.first?["marks_ms"] as? [String: Any])?["speech_started"] is NSNull)
+    }
+
+    // MARK: Opening an app
+
+    func testAnOpenSaysWhenItAskedWhenTheAppWasSeenInFrontAndHow() {
+        var m = marks("switch to safari")
+        m.route = "open_app"
+        m.started = at(10)
+        m.openAsked = at(14)
+        m.openAppState = "running"
+        m.frontSeen = at(180)
+        m.frontSeenBy = "activation"
+        m.firstChange = at(181)
+        m.replyShown = at(183)
+        m.finished = at(183)
+        m.outcome = .done
+        let record = TimingRecord(m, launch: launch)
+        XCTAssertEqual(record.marks.plan, 10)
+        XCTAssertEqual(record.marks.openAsked, 14)
+        XCTAssertEqual(record.marks.frontSeen, 180)
+        XCTAssertEqual(record.durations.planToOpenAsked, 4)
+        XCTAssertEqual(record.durations.openAskedToFrontSeen, 166)
+        XCTAssertEqual(record.durations.frontSeenToReply, 3)
+        XCTAssertEqual(record.durations.planToFirstAction, 171)
+        XCTAssertEqual(record.openAppState, "running")
+        XCTAssertEqual(record.frontSeenBy, "activation")
+        XCTAssertEqual(record.summary, "timings: request 1 route=open_app done · speech→transcript n/a, transcript→plan 10 ms, plan→first action 171 ms, open asked→front 166 ms, total 183 ms · calls 0")
+        // A request that opens nothing leaves them out.
+        let other = TimingRecord(marks("what time is it"), launch: launch)
+        XCTAssertNil(other.marks.openAsked)
+        XCTAssertNil(other.durations.openAskedToFrontSeen)
+        XCTAssertNil(other.openAppState)
+        XCTAssertFalse(other.summary.contains("open asked"))
+    }
+
+    @MainActor
+    func testAnOpenKeepsItsFirstAskAndItsFirstSight() async throws {
+        let lines = Lines()
+        let recorder = TimingRecorder(launch: launch, output: lines.output)
+        let timing = recorder.start("switch to safari", spoken: false, rule: false, queued: false, route: "open_app")
+        let task = Timings.task(timing) {
+            Timings.openAsked("not_running")
+            Timings.openAsked("running")
+            Timings.frontSeen(by: "launch")
+            Timings.frontSeen(by: "check")
+            Timings.acted(.desktopChange)
+            Timings.replied("Safari is in front")
+        }
+        await task.value
+        recorder.flush()
+        let record = try XCTUnwrap(lines.records().first)
+        XCTAssertEqual(record["open_app_state"] as? String, "not_running")
+        XCTAssertEqual(record["front_seen_by"] as? String, "launch")
+        let marks = try XCTUnwrap(record["marks_ms"] as? [String: Any])
+        XCTAssertNotNil(marks["open_asked"] as? Int)
+        XCTAssertNotNil(marks["front_seen"] as? Int)
+        let durations = try XCTUnwrap(record["durations_ms"] as? [String: Any])
+        for key in ["plan_to_open_asked", "open_asked_to_front_seen", "front_seen_to_reply"] {
+            XCTAssertNotNil(durations[key] as? Int, key)
+        }
     }
 }
 

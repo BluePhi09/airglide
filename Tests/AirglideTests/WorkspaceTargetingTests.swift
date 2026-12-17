@@ -17,6 +17,8 @@ private final class MockWorkspaceDriver: WorkspaceDriver {
     var activateCalls: [pid_t] = []
     var openCalls: [URL] = []
     var restoreCalls: [pid_t] = []
+    /// Checks that asked the app for its menu and window title.
+    var accessibilityReads = 0
     var sleepCalls = 0
     var onSleep: ((Int) -> Void)?
     var openDelay: Duration = .zero
@@ -80,7 +82,8 @@ private final class MockWorkspaceDriver: WorkspaceDriver {
     }
 
     func inspectContent(target: AppTarget, handle: RunningAppHandle, workspace: Workspace,
-                        minimumWindowSize: CGFloat, expectedTitle: String?) -> WindowContentState {
+                        minimumWindowSize: CGFloat, expectedTitle: String?, readsAccessibility: Bool) -> WindowContentState {
+        if readsAccessibility { accessibilityReads += 1 }
         if let override = current.contentOverride {
             return override
         }
@@ -106,7 +109,8 @@ private final class MockWorkspaceDriver: WorkspaceDriver {
                 return .existingTabMismatch(actualTitle: window.title, expectedTitle: expectedTitle)
             }
         }
-        return .usable(window: window, menuTitle: axTrusted ? target.name : nil, accessibilityVerified: axTrusted)
+        let read = axTrusted && readsAccessibility
+        return .usable(window: window, menuTitle: read ? target.name : nil, accessibilityVerified: read)
     }
 
     func sleep(_ duration: Duration) async throws {
@@ -432,6 +436,57 @@ final class WorkspaceTargetingTests: XCTestCase {
         XCTAssertTrue(reopenOutcome.reusedProcess)
         XCTAssertEqual(reopenDriver.openCalls.count, 1)
         XCTAssertTrue(reopenOutcome.content.isUsable)
+    }
+
+    @MainActor
+    func testAnAppAlreadyRunningIsNotAskedForItsMenuOrTitleButALaunchedOneIs() async throws {
+        let safari = AppTarget(name: "Safari", bundle: "com.apple.Safari",
+                               url: URL(fileURLWithPath: "/Applications/Safari.app"))
+        let window = WindowState(pid: 70, id: 3, bounds: CGRect(x: 80, y: 80, width: 900, height: 700), title: "Start Page")
+        let behind = RunningAppHandle(pid: 70, bundle: safari.bundle, localizedName: "Safari",
+                                      isActive: false, isHidden: false, isFinishedLaunching: true)
+        let active = RunningAppHandle(pid: 70, bundle: safari.bundle, localizedName: "Safari",
+                                      isActive: true, isHidden: false, isFinishedLaunching: true)
+        let driver = MockWorkspaceDriver(steps: [
+            .init(running: [behind], workspace: Workspace(front: 10, frontName: "Finder", frontBundle: "com.apple.finder",
+                                                          windows: [window])),
+            .init(running: [active], workspace: Workspace(front: 70, frontName: "Safari", frontBundle: safari.bundle,
+                                                          windows: [window]))
+        ])
+        let reused = try await safari.openWithOutcome(bounds: screenBounds, driver: driver)
+        XCTAssertTrue(reused.reusedProcess)
+        XCTAssertTrue(reused.content.isUsable)
+        XCTAssertEqual(driver.activateCalls, [70])
+        XCTAssertEqual(driver.openCalls.count, 0)
+        XCTAssertEqual(driver.accessibilityReads, 0, "The running app in front with a window is the app asked for")
+
+        // Still behind another app, it is not taken for being in front.
+        let stuck = MockWorkspaceDriver(steps: [
+            .init(running: [behind], workspace: Workspace(front: 10, frontName: "Finder", frontBundle: "com.apple.finder",
+                                                          windows: [window]))
+        ])
+        var short = AppLaunchPolicy.default
+        short.timeout = .milliseconds(400)
+        do {
+            _ = try await safari.openWithOutcome(bounds: screenBounds, policy: short, driver: stuck)
+            XCTFail("Safari never came to the front")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Expected Safari, but Finder stayed in front.")
+        }
+
+        // A launched app is still asked.
+        let launchedWindow = WindowState(pid: 71, id: 4, bounds: CGRect(x: 80, y: 80, width: 900, height: 700), title: "Start Page")
+        let launched = RunningAppHandle(pid: 71, bundle: safari.bundle, localizedName: "Safari",
+                                        isActive: true, isHidden: false, isFinishedLaunching: true)
+        let launchDriver = MockWorkspaceDriver(steps: [
+            .init(running: [], workspace: Workspace(front: 10, frontName: "Finder", frontBundle: "com.apple.finder", windows: [])),
+            .init(running: [launched], workspace: Workspace(front: 71, frontName: "Safari", frontBundle: safari.bundle,
+                                                            windows: [launchedWindow]))
+        ])
+        let opened = try await safari.openWithOutcome(bounds: screenBounds, driver: launchDriver)
+        XCTAssertFalse(opened.reusedProcess)
+        XCTAssertTrue(opened.content.isUsable)
+        XCTAssertGreaterThan(launchDriver.accessibilityReads, 0)
     }
 
     @MainActor

@@ -221,8 +221,60 @@ struct AppTarget: Equatable {
             handle: handle,
             workspace: workspace,
             minimumWindowSize: minimumWindowSize,
-            expectedTitle: expectedTitle
+            expectedTitle: expectedTitle,
+            readsAccessibility: true
         )
+    }
+}
+
+/// Wakes a wait for an app to come to the front the moment the system says an app became active, or when told to,
+/// so the check runs then rather than at its next turn. Once a wait has started it listens for the rest of the run,
+/// and it keeps nothing but the waits in progress, each by its number.
+@MainActor
+enum FrontWake {
+    private static var waits: [Int: CheckedContinuation<Bool, Never>] = [:]
+    private static var count = 0
+    private static var listening = false
+
+    /// Waits until an app becomes active, `wake()` is called, the interval has passed or the task is cancelled,
+    /// whichever comes first. True when an app becoming active ended the wait.
+    static func wait(upTo interval: Duration) async -> Bool {
+        guard !Task.isCancelled else { return false }
+        listen()
+        count += 1
+        let number = count
+        let parts = interval.components
+        let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waits[number] = continuation
+                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                    MainActor.assumeIsolated { FrontWake.end(number, activated: false) }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in FrontWake.end(number, activated: false) }
+        }
+    }
+
+    /// Ends every wait in progress, as when a launch reports back.
+    static func wake() {
+        for number in Array(waits.keys) { end(number, activated: false) }
+    }
+
+    private static func end(_ number: Int, activated: Bool) {
+        waits.removeValue(forKey: number)?.resume(returning: activated)
+    }
+
+    private static func listen() {
+        guard !listening else { return }
+        listening = true
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                for number in Array(FrontWake.waits.keys) { FrontWake.end(number, activated: true) }
+            }
+        }
     }
 }
 

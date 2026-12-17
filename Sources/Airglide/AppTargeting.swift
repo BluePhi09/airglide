@@ -147,8 +147,9 @@ protocol WorkspaceDriver {
     func applicationURL(bundle: String, preferredURL: URL?) -> URL?
     func openApplication(at url: URL) async throws -> RunningAppHandle
     func snapshot(bounds: CGRect) -> Workspace
+    /// What the app shows now. Without `readsAccessibility` the app's menu and window title are not asked for.
     func inspectContent(target: AppTarget, handle: RunningAppHandle, workspace: Workspace,
-                        minimumWindowSize: CGFloat, expectedTitle: String?) -> WindowContentState
+                        minimumWindowSize: CGFloat, expectedTitle: String?, readsAccessibility: Bool) -> WindowContentState
     func sleep(_ duration: Duration) async throws
     func now() -> ContinuousClock.Instant
 }
@@ -916,6 +917,7 @@ final class AppLaunchCoordinator {
             var wasHidden = false
             var restoredMinimized = false
             if existing.isHidden {
+                RequestReport.line("open \(target.name) unhides the running app")
                 wasHidden = driver.unhide(pid: existing.pid)
                 let unhideStart = driver.now()
                 while driver.now() - unhideStart < policy.unhideWait {
@@ -938,6 +940,7 @@ final class AppLaunchCoordinator {
             }
             if hasVisible || restoredMinimized {
                 if !existing.isActive {
+                    RequestReport.line("open \(target.name) activates the running app")
                     _ = driver.activate(pid: existing.pid)
                 }
                 reusedProcess = true
@@ -950,6 +953,7 @@ final class AppLaunchCoordinator {
                     events.append(.failed(message))
                     throw UserIssue(message)
                 }
+                RequestReport.line("open \(target.name) asks Launch Services to reopen the running app")
                 handle = try await driver.openApplication(at: url)
                 reusedProcess = handle.pid == existing.pid
                 events.append(.launchedOrReopened(bundle: target.bundle, url: url))
@@ -960,6 +964,7 @@ final class AppLaunchCoordinator {
                 events.append(.failed(message))
                 throw UserIssue(message)
             }
+            RequestReport.line("open \(target.name) asks Launch Services to launch the app")
             handle = try await driver.openApplication(at: url)
             events.append(.launchedOrReopened(bundle: target.bundle, url: url))
         }
@@ -982,12 +987,16 @@ final class AppLaunchCoordinator {
             }
 
             let state = driver.snapshot(bounds: bounds)
+            // The process that was already running is the app asked for once it is in front with a window: its menu
+            // and window title add nothing then, and asking an app for them while it comes forward can hold the main
+            // thread. A title to match still needs them.
             let content = driver.inspectContent(
                 target: target,
                 handle: handle,
                 workspace: state,
                 minimumWindowSize: policy.minimumWindowSize,
-                expectedTitle: policy.expectedTitle
+                expectedTitle: policy.expectedTitle,
+                readsAccessibility: !reusedProcess || policy.expectedTitle != nil
             )
             lastObserved = content
 
@@ -1177,7 +1186,7 @@ struct LiveWorkspaceDriver: WorkspaceDriver {
     }
 
     func inspectContent(target: AppTarget, handle: RunningAppHandle, workspace: Workspace,
-                        minimumWindowSize: CGFloat, expectedTitle: String?) -> WindowContentState {
+                        minimumWindowSize: CGFloat, expectedTitle: String?, readsAccessibility: Bool) -> WindowContentState {
         guard workspace.isFrontmost(bundle: target.bundle) else {
             let wrongTitle = workspace.primaryWindow(for: workspace.front)?.title
             return .wrongApp(
@@ -1194,7 +1203,7 @@ struct LiveWorkspaceDriver: WorkspaceDriver {
             return .loading(reason: "launching")
         }
 
-        let axTrusted = AXIsProcessTrusted()
+        let axTrusted = readsAccessibility && AXIsProcessTrusted()
         var menuTitle: String?
         var windowTitle = primary.title
 

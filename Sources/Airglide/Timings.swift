@@ -111,6 +111,19 @@ enum Timings {
         live?.acted(effect)
     }
 
+    /// The current request asks an app to come to the front: "running" when it was open, "hidden" when it was open
+    /// but hidden, "not_running" when it has to launch.
+    static func openAsked(_ appState: String) {
+        live?.openAsked(appState)
+    }
+
+    /// The current request saw the app it asked for in front, and what showed it: "already" when it was in front
+    /// before anything was asked, "activation" when the check ran because an app became active, "launch" when the
+    /// launch reported back, "check" for a check at its regular turn.
+    static func frontSeen(by: String) {
+        live?.frontSeen(by: by)
+    }
+
     /// The current request's reply is on screen, or it finished without one.
     static func replied(_ text: String?) {
         answering?.replied(text)
@@ -392,6 +405,12 @@ struct TimingMarks: Sendable {
     var firstChange: ContinuousClock.Instant?
     var replyShown: ContinuousClock.Instant?
     var pointerShown: ContinuousClock.Instant?
+    /// An app was asked to come to the front, and how it was then.
+    var openAsked: ContinuousClock.Instant?
+    var openAppState: String?
+    /// The app asked for was seen in front, and what showed it.
+    var frontSeen: ContinuousClock.Instant?
+    var frontSeenBy: String?
     var speechRequested: ContinuousClock.Instant?
     var speechStarted: ContinuousClock.Instant?
     var finished: ContinuousClock.Instant?
@@ -758,6 +777,22 @@ final class RequestTiming: @unchecked Sendable {
         }
     }
 
+    func openAsked(_ appState: String, at now: ContinuousClock.Instant = .now) {
+        locked {
+            guard marks.openAsked == nil else { return }
+            marks.openAsked = now
+            marks.openAppState = appState
+        }
+    }
+
+    func frontSeen(by: String, at now: ContinuousClock.Instant = .now) {
+        locked {
+            guard marks.frontSeen == nil else { return }
+            marks.frontSeen = now
+            marks.frontSeenBy = by
+        }
+    }
+
     func acted(_ effect: DesktopEffect, at now: ContinuousClock.Instant = .now) {
         locked {
             switch effect {
@@ -1118,6 +1153,8 @@ struct TimingRecord {
         var transcript: Int
         var started: Int?
         var plan: Int?
+        var openAsked: Int?
+        var frontSeen: Int?
         var pointerShown: Int?
         var reviewShown: Int?
         var reviewResolved: Int?
@@ -1139,6 +1176,11 @@ struct TimingRecord {
         var transcriptToPlan: Int?
         var planToFirstAction: Int?
         var planToFirstActionWithoutReview: Int?
+        /// Asking an app to come to the front: from the plan to the ask, from the ask to seeing it in front,
+        /// and from there to the reply.
+        var planToOpenAsked: Int?
+        var openAskedToFrontSeen: Int?
+        var frontSeenToReply: Int?
         var endOfSpeechToFirstAction: Int?
         var endOfSpeechToFirstActionWithoutReview: Int?
         var lastSoundToFirstAction: Int?
@@ -1189,6 +1231,8 @@ struct TimingRecord {
     var message: String?
     var replyCharacters: Int?
     var firstActionKind: String?
+    var openAppState: String?
+    var frontSeenBy: String?
     var marks: Marks
     var durations: Durations
     /// Each recognizer final of the words, in milliseconds after the first mark, and whether its words changed.
@@ -1262,11 +1306,13 @@ struct TimingRecord {
         message = m.message.map(Self.redacted)
         replyCharacters = m.replyCharacters
         firstActionKind = first?.1
+        openAppState = m.openAppState
+        frontSeenBy = m.frontSeenBy
         marks = Marks(speechStart: at(m.speechStart), lastWords: at(m.lastWords), lastSound: at(m.lastSound),
                       deadline: at(m.deadline), judgeStart: at(m.judgeStart), judgeEnd: at(m.judgeEnd),
                       endOfSpeech: at(m.endOfSpeech), decodeStart: at(m.decodeStart), decodeEnd: at(m.decodeEnd),
                       transcript: Self.milliseconds(from: origin, to: m.transcript), started: at(m.started),
-                      plan: at(plan), pointerShown: at(m.pointerShown), reviewShown: at(m.reviews.first?.lowerBound),
+                      plan: at(plan), openAsked: at(m.openAsked), frontSeen: at(m.frontSeen), pointerShown: at(m.pointerShown), reviewShown: at(m.reviews.first?.lowerBound),
                       reviewResolved: at(m.reviews.last?.upperBound), firstAction: at(first?.0),
                       replyShown: at(m.replyShown), speechStarted: at(m.speechStarted), finished: at(m.finished))
         durations = Durations(
@@ -1281,6 +1327,9 @@ struct TimingRecord {
             transcriptToPlan: span(m.transcript, plan),
             planToFirstAction: span(plan, first?.0),
             planToFirstActionWithoutReview: unreviewed(plan, first?.0),
+            planToOpenAsked: span(plan, m.openAsked),
+            openAskedToFrontSeen: span(m.openAsked, m.frontSeen),
+            frontSeenToReply: span(m.frontSeen, m.replyShown),
             endOfSpeechToFirstAction: span(m.endOfSpeech, first?.0),
             endOfSpeechToFirstActionWithoutReview: unreviewed(m.endOfSpeech, first?.0),
             lastSoundToFirstAction: span(m.lastSound, first?.0),
@@ -1334,6 +1383,8 @@ struct TimingRecord {
             ("message", .text(message)),
             ("reply_characters", .number(replyCharacters)),
             ("first_action_kind", .text(firstActionKind)),
+            ("open_app_state", .text(openAppState)),
+            ("front_seen_by", .text(frontSeenBy)),
             ("marks_ms", .object([
                 ("speech_start", .number(marks.speechStart)),
                 ("last_words", .number(marks.lastWords)),
@@ -1347,6 +1398,8 @@ struct TimingRecord {
                 ("transcript", .int(marks.transcript)),
                 ("started", .number(marks.started)),
                 ("plan", .number(marks.plan)),
+                ("open_asked", .number(marks.openAsked)),
+                ("front_seen", .number(marks.frontSeen)),
                 ("pointer_shown", .number(marks.pointerShown)),
                 ("review_shown", .number(marks.reviewShown)),
                 ("review_resolved", .number(marks.reviewResolved)),
@@ -1367,6 +1420,9 @@ struct TimingRecord {
                 ("transcript_to_plan", .number(durations.transcriptToPlan)),
                 ("plan_to_first_action", .number(durations.planToFirstAction)),
                 ("plan_to_first_action_without_review", .number(durations.planToFirstActionWithoutReview)),
+                ("plan_to_open_asked", .number(durations.planToOpenAsked)),
+                ("open_asked_to_front_seen", .number(durations.openAskedToFrontSeen)),
+                ("front_seen_to_reply", .number(durations.frontSeenToReply)),
                 ("end_of_speech_to_first_action", .number(durations.endOfSpeechToFirstAction)),
                 ("end_of_speech_to_first_action_without_review",
                  .number(durations.endOfSpeechToFirstActionWithoutReview)),
@@ -1468,6 +1524,7 @@ struct TimingRecord {
         text += " · speech→transcript \(ms(durations.endOfSpeechToTranscript))"
         text += ", transcript→plan \(ms(durations.transcriptToPlan))"
         text += ", plan→first action \(ms(durations.planToFirstAction))"
+        if let asked = durations.openAskedToFrontSeen { text += ", open asked→front \(asked) ms" }
         text += ", total \(ms(durations.total))"
         text += " · calls \(calls.count)"
         if screenshots > 0 { text += ", screenshots \(screenshots)" }
