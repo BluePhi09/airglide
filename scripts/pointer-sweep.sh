@@ -91,6 +91,14 @@ auto=false
 pkill -x Calculator 2>/dev/null
 pkill -x Safari 2>/dev/null
 sleep 1
+# Controls named in Safari on a second local page: the back button, reload, the address bar and the History menu.
+# Each is typed as a request and checked by what Safari then shows and by Airglide's reply. The request report says
+# which control each request chose and why, and the sweep prints each step's lines.
+auto=true
+run named-controls true named-controls --request-report --timings
+auto=false
+pkill -x Safari 2>/dev/null
+sleep 1
 # Work in progress while the pointer moves: previews, replies, two assistants,
 # an app opening, coaching, a pending review and listening without a microphone.
 run tasks true tasks

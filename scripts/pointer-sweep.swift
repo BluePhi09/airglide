@@ -5,14 +5,15 @@ import ApplicationServices
 // repeated passes over the mark, a hover, a click and a drag of the mark.
 // Exits 0 when the app is still running at the end, 1 when it died.
 // Modes: idle, tasks, setup (the first-run window's checks, then the idle sweep),
-// setup-only (the first-run window's checks alone), open-again (requests that open apps again)
-// and keys-land (keys sent to Safari opened again and to Calculator, which must all land).
+// setup-only (the first-run window's checks alone), open-again (requests that open apps again),
+// keys-land (keys sent to Safari opened again and to Calculator, which must all land) and named-controls
+// (Safari's back button, reload, address bar and History menu, each named in a request).
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 2, let pid = pid_t(arguments[1]) else {
-    print("usage: pointer-sweep <pid> [screenshot-directory] [idle|tasks|setup|setup-only|open-again|keys-land]")
+    print("usage: pointer-sweep <pid> [screenshot-directory] [idle|tasks|setup|setup-only|open-again|keys-land|named-controls]")
     exit(2)
 }
 let shots = arguments.count >= 3 ? arguments[2] : nil
@@ -121,6 +122,12 @@ if mode == "open-again" {
 if mode == "keys-land" {
     runKeysLand()
     check("the keys sent to Safari opened again and to Calculator")
+    finish()
+}
+
+if mode == "named-controls" {
+    runNamedControls()
+    check("the controls named in Safari")
     finish()
 }
 
@@ -1423,4 +1430,201 @@ func runKeysLand() {
     calculatorStep("press 7", reply: "Pressed 7 in Calculator", display: "7")
     calculatorStep("add 2 and 2", reply: "2 plus 2 is 4", display: "4")
     calculatorStep("press 7", reply: "Pressed 7 in Calculator", display: "7")
+}
+
+// MARK: - Controls named in Safari
+
+/// Two local pages. The first goes on to the second by itself once, so Back has somewhere to go; each writes the
+/// moment it loaded into its title, so a reload shows as a new title. Returns the first page's path.
+func writeNamedPages() -> String {
+    let folder = (NSTemporaryDirectory() as NSString).appendingPathComponent("airglide-named-controls")
+    try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    func page(_ title: String, script: String, body: String) -> String {
+        ["<!doctype html>", "<html><head><meta charset=\"utf-8\"><title>\(title)</title>",
+         "<script>document.title = \"\(title) loaded \" + Date.now();\(script)</script></head>",
+         "<body><h1>\(title)</h1>\(body)</body></html>"].joined(separator: "\n")
+    }
+    let one = page("Named page one", script: " if (history.length < 2) { setTimeout(function () { location.href = \"two.html\"; }, 400); }",
+                   body: "<p><a href=\"two.html\">Go to page two</a></p>")
+    let two = page("Named page two", script: "", body: "<p>The second page, so that Back goes to the first.</p>")
+    let first = (folder as NSString).appendingPathComponent("one.html")
+    try? one.write(toFile: first, atomically: true, encoding: .utf8)
+    try? two.write(toFile: (folder as NSString).appendingPathComponent("two.html"), atomically: true, encoding: .utf8)
+    return first
+}
+
+/// Quits Safari, opens it on the first page and waits until the second page is in front. When the first page does
+/// not go on by itself, its link to the second is pressed.
+func openSafariOnPageTwo(_ first: String) -> Bool {
+    quit(safariBundle)
+    openFile(first, in: "Safari")
+    let end = Date().addingTimeInterval(30)
+    var pressedLink = false
+    while Date() < end {
+        let title = safariState()?.title ?? ""
+        if frontApp() == "Safari", title.hasPrefix("Named page two") {
+            usleep(800_000)
+            return true
+        }
+        if !pressedLink, end.timeIntervalSinceNow < 18, title.hasPrefix("Named page one"),
+           let safari = running(safariBundle) {
+            let app = AXUIElementCreateApplication(safari.processIdentifier)
+            if let window = axElement(axValue(app, kAXFocusedWindowAttribute)),
+               let link = axFirst(window, depth: 20, { axString($0, kAXRoleAttribute) == "AXLink" && axText($0).contains("Go to page two") })?.element {
+                print("sweep: the first page did not go on by itself; pressing its link to the second")
+                _ = AXUIElementPerformAction(link, kAXPressAction as CFString)
+                pressedLink = true
+            }
+        }
+        usleep(300_000)
+    }
+    print("sweep: Safari did not show the second page in front: front app \(frontApp()), \(describe(safariState()))")
+    return false
+}
+
+/// The app's request report and timings summary lines written since the last call, printed under the step.
+func printRequestReport() {
+    guard let shots, let data = FileManager.default.contents(atPath: "\(shots)/app.log"), data.count > AppLog.offset else { return }
+    let text = String(decoding: data.subdata(in: AppLog.offset..<data.count), as: UTF8.self)
+    AppLog.offset = data.count
+    for line in text.split(separator: "\n") where line.contains("request report:") || line.hasPrefix("timings: request") {
+        print("    \(line.prefix(1400))")
+    }
+}
+
+/// Safari's address field, found by its role among the window's own controls and never inside the page, and whether
+/// it has the keyboard. Only their labels are printed: what the field holds is never read.
+func safariAddressField() -> (focused: Bool, text: String) {
+    guard let safari = running(safariBundle) else { return (false, "Safari is not running") }
+    let app = AXUIElementCreateApplication(safari.processIdentifier)
+    _ = AXUIElementSetMessagingTimeout(app, 3)
+    guard let window = axElement(axValue(app, kAXFocusedWindowAttribute)) else { return (false, "Safari has no focused window") }
+    let isPage = { (element: AXUIElement) in axString(element, kAXRoleAttribute) == "AXWebArea" }
+    let field = axFirst(window, depth: 10, skip: isPage) {
+        [kAXTextFieldRole, kAXComboBoxRole].contains(axString($0, kAXRoleAttribute) ?? "")
+    }?.element
+    let focused = axElement(axValue(app, kAXFocusedUIElementAttribute))
+    func labels(_ element: AXUIElement?) -> String {
+        guard let element else { return "none" }
+        return [kAXRoleAttribute, kAXIdentifierAttribute, kAXDescriptionAttribute, kAXRoleDescriptionAttribute,
+                "AXPlaceholderValue"].map { "\($0.dropFirst(2))=\(axString(element, $0) ?? "-")" }.joined(separator: " ")
+    }
+    var inField = false
+    if let field, var node = focused {
+        for _ in 0..<4 {
+            if CFEqual(node, field) {
+                inField = true
+                break
+            }
+            guard let parent = axElement(axValue(node, kAXParentAttribute)) else { break }
+            node = parent
+        }
+    }
+    return (inField, "focused element: \(labels(focused)); address field: \(labels(field))")
+}
+
+/// Whether Safari's menu with this title is open: its menu bar item says it is selected, or a menu window of
+/// Safari's hangs from the menu bar under it. Only the menu bar's titles are read.
+/// The window list is looked at first, and Accessibility only with a short wait, in case Safari is still busy with
+/// the menu it opened.
+func safariMenuOpen(_ title: String) -> (open: Bool, text: String) {
+    guard let safari = running(safariBundle) else { return (false, "Safari is not running") }
+    let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+    let menus = listedWindows().filter {
+        $0.pid == safari.processIdentifier && $0.layer == level && abs($0.bounds.minY - top) <= 8
+    }
+    let shown = menus.isEmpty ? "none" : menus.map { describe($0.bounds) }.joined(separator: ", ")
+    let app = AXUIElementCreateApplication(safari.processIdentifier)
+    _ = AXUIElementSetMessagingTimeout(app, 1)
+    let bar = axElement(axValue(app, kAXMenuBarAttribute))
+    if let bar { _ = AXUIElementSetMessagingTimeout(bar, 1) }
+    let item = bar.flatMap { bar in axChildren(bar).first { axString($0, kAXTitleAttribute) == title } }
+    if let item { _ = AXUIElementSetMessagingTimeout(item, 1) }
+    let selected = item.map { axBool($0, kAXSelectedAttribute) } ?? "no such item"
+    let frame = item.flatMap(axFrame).map { describe($0) } ?? "unread"
+    return (!menus.isEmpty || selected == "true",
+            "the \(title) item at \(frame) selected \(selected); Safari menu windows from the menu bar: \(shown)")
+}
+
+/// Types one request and waits for Airglide's reply and for Safari to show what the request asked for. The step
+/// fails unless both are seen. Each step prints the reply, the effect and the request report lines it wrote.
+func namedStep(_ request: String, reply expected: String, effect: String, seen: () -> Bool, state: () -> String) {
+    // Only words that were not on screen before the request count as its reply.
+    let earlier = Set(airglideTexts())
+    guard typeRequest(request) else {
+        fail("could not type the request \u{201C}\(request)\u{201D}")
+        return
+    }
+    let endings = [expected, "Couldn’t", "Which \u{201C}", "Choose a model", "Asked Safari", "Enable Accessibility", "Bring ",
+                   "changed. Try again", "Review dismissed"]
+    var fresh: [String] = []
+    let end = Date().addingTimeInterval(12)
+    while Date() < end, alive() {
+        fresh = airglideTexts().filter { !earlier.contains($0) }
+        if fresh.contains(where: { text in endings.contains { text.contains($0) } }) { break }
+        usleep(250_000)
+    }
+    let shown = fresh.map { "\"\($0.prefix(100))\"" }.joined(separator: " ")
+    var landed = seen()
+    for _ in 0..<12 where !landed {
+        usleep(250_000)
+        landed = seen()
+    }
+    let replied = fresh.contains { $0.contains(expected) }
+    print("sweep: \"\(request)\": Airglide says \(shown); \(effect) \(landed ? "yes" : "no") (\(state()))")
+    printRequestReport()
+    if !(landed && replied) {
+        fail("\u{201C}\(request)\u{201D} did not work: \(effect) \(landed), Airglide says \(shown.isEmpty ? "nothing readable" : shown)"
+             + (replied ? "" : " (expected \u{201C}\(expected)\u{201D})"))
+    }
+}
+
+/// Safari on the second of two local pages, four requests typed one after another, each checked by what it did:
+/// "click the back button" must show the first page, "click reload" must load it again, "click the address bar"
+/// must give Safari's address field the keyboard, and "open the History menu" must open that menu, which Escape
+/// then closes. Each must also get Airglide's reply that says so. No model is set up, so all four run on their own.
+func runNamedControls() {
+    let start = Date()
+    let first = writeNamedPages()
+    guard openSafariOnPageTwo(first) else {
+        fail("Safari did not open on the second local page")
+        quit(safariBundle)
+        return
+    }
+    print("sweep: Safari shows \(describe(safariState()))")
+    printRequestReport()
+
+    guard alive() else { died(after: "opening Safari", since: start) }
+    namedStep("click the back button", reply: "Pressed ", effect: "the first page is back",
+              seen: { safariState()?.title.hasPrefix("Named page one") == true }, state: { describe(safariState()) })
+
+    guard alive() else { died(after: "click the back button", since: start) }
+    let beforeReload = safariState()?.title ?? ""
+    namedStep("click reload", reply: "Pressed ", effect: "the page loaded again",
+              seen: {
+                  let title = safariState()?.title ?? ""
+                  return title.hasPrefix("Named page one") && !beforeReload.isEmpty && title != beforeReload
+              },
+              state: { "before: \"\(beforeReload)\"; now: \(describe(safariState()))" })
+
+    guard alive() else { died(after: "click reload", since: start) }
+    namedStep("click the address bar", reply: "Put the cursor in", effect: "the address field has the keyboard",
+              seen: { safariAddressField().focused }, state: { safariAddressField().text })
+    // Escape lets go of the address field and any list it shows, so nothing of it is left open for the menu.
+    key(53)
+    usleep(600_000)
+
+    guard alive() else { died(after: "click the address bar", since: start) }
+    namedStep("open the History menu", reply: "Opened the History menu in Safari", effect: "the History menu is open",
+              seen: { safariMenuOpen("History").open }, state: { safariMenuOpen("History").text })
+    key(53)
+    var closed = !safariMenuOpen("History").open
+    for _ in 0..<8 where !closed {
+        usleep(250_000)
+        closed = !safariMenuOpen("History").open
+    }
+    print("sweep: after Escape the History menu is closed: \(closed) (\(safariMenuOpen("History").text))")
+    if !closed { fail("the History menu stayed open after Escape") }
+    guard alive() else { died(after: "open the History menu", since: start) }
+    quit(safariBundle)
 }
