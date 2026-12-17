@@ -129,7 +129,7 @@ jobs:
           if-no-files-found: ignore
       - name: Time the requests
         if: ${{ !cancelled() }}
-        timeout-minutes: 75
+        timeout-minutes: 90
         env:
           BENCH_OUT: dist/bench
           BENCH_CONFIGS: demo speech

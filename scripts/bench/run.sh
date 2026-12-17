@@ -23,9 +23,10 @@
 #   BENCH_APP          the app binary (default dist/Airglide.app/Contents/MacOS/Airglide)
 #   BENCH_OUT          results folder (default dist/bench)
 #   BENCH_PASSES       passes over the list in demo (default 5)
-#   BENCH_VARIANTS     when demo and speech say the hearing variants: first (first pass) | all | none (default first)
+#   BENCH_VARIANTS     when demo says the hearing variants: first (first pass) | all | none (default first)
 #   BENCH_MODEL_PASSES passes in chat and tools (default 2); they say no variants
 #   BENCH_SPEECH_PASSES passes in speech (default 2)
+#   BENCH_SPEECH_VARIANTS when speech says the hearing variants: first | all | none (default none)
 #   BENCH_TIMEOUT      seconds one request may take (default 20)
 #   BENCH_ONLY         comma-separated request ids
 #   BENCH_WITHOUT      comma-separated apps this Mac cannot run; entries that set them up are skipped
@@ -121,7 +122,7 @@ for config in ${BENCH_CONFIGS:-demo}; do
         chat) run chat --bench-provider chat --bench-passes "${BENCH_MODEL_PASSES:-2}" --bench-variants none ;;
         tools) run tools --bench-provider tools --bench-passes "${BENCH_MODEL_PASSES:-2}" --bench-variants none ;;
         speech) run speech --bench-provider demo --bench-passes "${BENCH_SPEECH_PASSES:-2}" \
-                    --bench-variants "${BENCH_VARIANTS:-first}" --bench-speech ;;
+                    --bench-variants "${BENCH_SPEECH_VARIANTS:-none}" --bench-speech ;;
         capture) run capture --bench-provider chat --bench-passes 1 --bench-variants none --bench-ignore-needs ;;
         *) echo "Unknown configuration: $config"; status=2 ;;
     esac
