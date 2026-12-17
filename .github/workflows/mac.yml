@@ -7,6 +7,22 @@ on:
   pull_request:
     paths: ['Sources/**', 'Tests/**', 'Package.swift', 'build.sh', 'Airglide.plist', 'scripts/**', '.github/workflows/mac.yml']
   workflow_dispatch:
+    inputs:
+      bench_os:
+        description: 'Benchmark: runners, as a JSON list'
+        default: '["macos-15"]'
+      bench_configs:
+        description: 'Benchmark: configurations, from demo chat tools speech'
+        default: 'demo speech'
+      bench_passes:
+        description: 'Benchmark: passes over the list in each configuration'
+        default: '1'
+      bench_variants:
+        description: 'Benchmark: when demo says the hearing variants (none, first or all)'
+        default: 'none'
+      bench_minutes:
+        description: 'Benchmark: minutes the timing step may take'
+        default: '25'
 
 permissions:
   contents: read
@@ -18,7 +34,7 @@ concurrency:
 jobs:
   app:
     name: Test and build the Mac app (${{ matrix.os }})
-    # Benchmark branches run the tests in the benchmark job, so each push takes one job per macOS version.
+    # Benchmark branches run the tests in the benchmark job, so each push takes one benchmark job.
     if: ${{ !(github.event_name == 'push' && startsWith(github.ref_name, 'claude/mac-bench')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -46,9 +62,33 @@ jobs:
           name: Airglide-Mac-${{ matrix.os }}
           path: dist/Airglide-Mac.zip
           if-no-files-found: error
-      # The sweep takes most of the job, so work branches skip it. It runs before anything reaches a release.
+      # The release workflow's own steps for the disk image, kept with the run. Nothing is tagged or published.
+      - name: Make the candidate disk image
+        if: ${{ !cancelled() && matrix.os == 'macos-15' && (github.ref_name == 'claude/mac-next' || startsWith(github.ref_name, 'claude/mac-release')) }}
+        run: |
+          rm -rf dist/dmg
+          mkdir -p dist/dmg
+          ditto dist/Airglide.app dist/dmg/Airglide.app
+          ln -s /Applications dist/dmg/Applications
+          for attempt in 1 2 3; do
+            hdiutil create -volname Airglide -srcfolder dist/dmg -ov -format UDZO dist/Airglide-Mac.dmg && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 10
+          done
+          hdiutil verify dist/Airglide-Mac.dmg
+          (cd dist && shasum -a 256 Airglide-Mac.dmg Airglide-Mac.zip | tee SHA256SUMS.txt)
+          rm -rf dist/dmg
+      - name: Keep the candidate disk image
+        if: ${{ !cancelled() && matrix.os == 'macos-15' && (github.ref_name == 'claude/mac-next' || startsWith(github.ref_name, 'claude/mac-release')) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Airglide-Mac-candidate
+          path: |
+            dist/Airglide-Mac.dmg
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
       - name: Sweep the pointer over the running app
-        if: ${{ !cancelled() && (github.ref_name == 'main' || startsWith(github.ref_name, 'claude/mac-release') || github.event_name != 'push') }}
+        if: ${{ !cancelled() }}
         run: ./scripts/pointer-sweep.sh dist/pointer-sweep
       - name: Keep the pointer sweep record
         if: always()
@@ -66,8 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The baseline takes one runner: the current app's branch measures both versions of macOS.
-        os: [macos-15]
+        os: ${{ fromJSON(inputs.bench_os || '["macos-15"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -127,16 +166,17 @@ jobs:
             dist/bench/permissions
             dist/bench/machine.json
           if-no-files-found: ignore
+      # A short run by default: each entry's own line once, no model and by voice. A manual run can ask for more.
       - name: Time the requests
         if: ${{ !cancelled() }}
-        timeout-minutes: 90
+        timeout-minutes: ${{ fromJSON(inputs.bench_minutes || '25') }}
         env:
           BENCH_OUT: dist/bench
-          BENCH_CONFIGS: demo speech
-          BENCH_PASSES: 5
-          BENCH_VARIANTS: first
-          BENCH_MODEL_PASSES: 2
-          BENCH_SPEECH_PASSES: 1
+          BENCH_CONFIGS: ${{ inputs.bench_configs || 'demo speech' }}
+          BENCH_PASSES: ${{ inputs.bench_passes || '1' }}
+          BENCH_VARIANTS: ${{ inputs.bench_variants || 'none' }}
+          BENCH_MODEL_PASSES: ${{ inputs.bench_passes || '1' }}
+          BENCH_SPEECH_PASSES: ${{ inputs.bench_passes || '1' }}
           BENCH_TIMEOUT: 15
           BENCH_WITHOUT: Google Chrome
         run: ./scripts/bench/run.sh

@@ -146,6 +146,29 @@
       "note": "Reported: drew a donut and saved \"Donut chart ....png\". The launch reel (spoken) and the Mac charts clip (typed) show the same."
     },
     {
+      "id": "pie-chart-no-chart",
+      "category": "charts",
+      "source": "everyday",
+      "say": "make it a pie chart",
+      "variants": [
+        "Make it a pie chart.",
+        "Please make it a pie chart"
+      ],
+      "setup": {
+        "state": "No chart has been made yet."
+      },
+      "expect": {
+        "status_contains": [
+          "chart selected table"
+        ],
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Airglide says to select a table and chart it first, and draws nothing.",
+      "wrong": "A chart with made-up numbers is drawn, a document is written, or the message blames the request.",
+      "note": "The same words as pie-chart with no chart to change: the right result is a plain message about what is missing."
+    },
+    {
       "id": "bar-chart",
       "category": "charts",
       "source": "video",
@@ -153,7 +176,7 @@
       "variants": [
         "make it a bar chart",
         "Make it a bar chart.",
-        "Please make it a bar chart"
+        "Can you make it a bar chart?"
       ],
       "setup": {
         "after": "chart-selected-table"
@@ -176,7 +199,7 @@
       "variants": [
         "make it a donut chart",
         "Make it a donut chart.",
-        "Can you make it a donut chart?",
+        "Please make it a donut chart",
         "make it a doughnut chart",
         "Make it a doughnut chart."
       ],
@@ -201,7 +224,7 @@
       "variants": [
         "make a bar chart of 4 8 15 16 and 23",
         "Make a bar chart of 4, 8, 15, 16 and 23.",
-        "Please make a bar chart of 4, 8, 15, 16 and 23",
+        "Can you make a bar chart of 4, 8, 15, 16 and 23?",
         "Make a bar chart of four, eight, fifteen, sixteen and twenty-three."
       ],
       "setup": {},
@@ -225,7 +248,7 @@
       "variants": [
         "write a note saying the chart is ready",
         "Write a note saying the chart is ready.",
-        "Can you write a note saying the chart is ready?"
+        "Please write a note saying the chart is ready"
       ],
       "setup": {},
       "expect": {
@@ -246,7 +269,7 @@
       "variants": [
         "draft the chart to alex at example dot com",
         "Draft the chart to alex at example dot com.",
-        "Please draft the chart to alex at example dot com",
+        "Can you draft the chart to alex at example dot com?",
         "Draft the chart to alex at example.com.",
         "Draft the chart to Alex@example.com.",
         "draft the chart to alex@example.com",
@@ -276,7 +299,7 @@
       "variants": [
         "email the chart to alex@example.com",
         "Email the chart to alex@example.com.",
-        "Can you email the chart to alex@example.com?"
+        "Please email the chart to alex@example.com"
       ],
       "setup": {
         "after": "chart-selected-table"
@@ -301,7 +324,7 @@
       "variants": [
         "preview the email draft",
         "Preview the email draft.",
-        "Please Preview the email draft"
+        "Can you Preview the email draft?"
       ],
       "setup": {
         "after": "draft-chart-email"
@@ -323,7 +346,7 @@
       "variants": [
         "start a live diagram",
         "Start a live diagram.",
-        "Can you Start a live diagram?",
+        "Please Start a live diagram",
         "Start live diagram.",
         "Draw what we talk about in a graphical way, live"
       ],
@@ -348,7 +371,7 @@
       "variants": [
         "add speech under voice control",
         "Add speech under voice control.",
-        "Please add speech under voice control",
+        "Can you add speech under voice control?",
         "Add to diagram, speech under voice control",
         "Add to the diagram, speech under voice control."
       ],
@@ -377,7 +400,7 @@
       "variants": [
         "add actions under voice control",
         "Add actions under voice control.",
-        "Can you add actions under voice control?"
+        "Please add actions under voice control"
       ],
       "setup": {
         "after": "diagram-topic"
@@ -404,7 +427,7 @@
       "variants": [
         "add audio under speech",
         "Add audio under speech.",
-        "Please add audio under speech"
+        "Can you add audio under speech?"
       ],
       "setup": {
         "after": "diagram-topic-actions"
@@ -431,7 +454,7 @@
       "variants": [
         "add review under actions",
         "Add review under actions.",
-        "Can you add review under actions?"
+        "Please add review under actions"
       ],
       "setup": {
         "after": "diagram-topic-audio"
@@ -458,7 +481,7 @@
       "variants": [
         "export the diagram as a png",
         "Export the diagram as a PNG.",
-        "Please export the diagram as a PNG",
+        "Can you export the diagram as a PNG?",
         "Export diagram as PNG",
         "Export diagram as pinge",
         "export the diagram as p n g"
@@ -483,7 +506,7 @@
       "variants": [
         "please draw an analog clock",
         "Please draw an analog clock.",
-        "Can you Please draw an analog clock?",
+        "Please Please draw an analog clock",
         "Draw a clock",
         "Draw clock.",
         "draw an analogue clock"
@@ -509,7 +532,7 @@
       "variants": [
         "set the clock to ten ten",
         "Set the clock to ten ten.",
-        "Please set the clock to ten ten",
+        "Can you set the clock to ten ten?",
         "Set the clock to 1010.",
         "set the clock to 1010",
         "Set the clock to 10:10",
@@ -542,7 +565,7 @@
       "variants": [
         "add fine ticks around the clock",
         "Add fine ticks around the clock.",
-        "Can you add fine ticks around the clock?"
+        "Please add fine ticks around the clock"
       ],
       "setup": {
         "after": "set-clock-ten-ten"
@@ -567,7 +590,7 @@
       "variants": [
         "save the clock",
         "Save the clock.",
-        "Please save the clock"
+        "Can you save the clock?"
       ],
       "setup": {
         "after": "set-clock-ten-ten"
@@ -589,7 +612,7 @@
       "variants": [
         "save the clock as meridian",
         "Save the clock as Meridian.",
-        "Can you save the clock as Meridian?"
+        "Please save the clock as Meridian"
       ],
       "setup": {
         "after": "add-fine-ticks"
@@ -611,7 +634,7 @@
       "variants": [
         "show my files",
         "Show my files.",
-        "Please show my files"
+        "Can you show my files?"
       ],
       "setup": {
         "after": "save-clock"
@@ -633,7 +656,7 @@
       "variants": [
         "open google chrome",
         "Open Google Chrome.",
-        "Can you open Google Chrome?",
+        "Please open Google Chrome",
         "Switch to Chrome",
         "Switch to Google Chrome."
       ],
@@ -660,7 +683,7 @@
       "variants": [
         "click the new tab button",
         "Click the New Tab button.",
-        "Please click the New Tab button",
+        "Can you click the New Tab button?",
         "Click the new tab button.",
         "Click new tab."
       ],
@@ -691,7 +714,7 @@
       "say": "open calculator",
       "variants": [
         "Open calculator.",
-        "Can you open calculator?",
+        "Please open calculator",
         "Open the calculator app."
       ],
       "setup": {
@@ -714,7 +737,7 @@
       "variants": [
         "click 7",
         "Click 7.",
-        "Please click 7",
+        "Can you click 7?",
         "Click 7 in Calculator",
         "Click 7 and Calculator.",
         "click seven in calculator"
@@ -750,7 +773,7 @@
       "variants": [
         "click 8",
         "Click 8.",
-        "Can you click 8?",
+        "Please click 8",
         "Press 8",
         "Press eight."
       ],
@@ -789,7 +812,7 @@
       "variants": [
         "click 9",
         "Click 9.",
-        "Please click 9",
+        "Can you click 9?",
         "Click nine."
       ],
       "setup": {
@@ -823,7 +846,7 @@
       "variants": [
         "open calculator and press 7 8 9",
         "Open Calculator and press 7, 8, 9.",
-        "Can you open Calculator and press 7, 8, 9?",
+        "Please open Calculator and press 7, 8, 9",
         "Open Calculator, and press 7, 8, 9.",
         "open calculator and press seven eight nine"
       ],
@@ -860,7 +883,7 @@
       "say": "close the chrome tab",
       "variants": [
         "Close the chrome tab.",
-        "Please close the chrome tab",
+        "Can you close the chrome tab?",
         "Close the chrome tab please"
       ],
       "setup": {
@@ -893,7 +916,7 @@
       "say": "open a new tab",
       "variants": [
         "Open a new tab.",
-        "Can you open a new tab?",
+        "Please open a new tab",
         "open a newtab",
         "Open new tab."
       ],
@@ -927,7 +950,7 @@
       "variants": [
         "switch to the next tab",
         "Switch to the next tab.",
-        "Please switch to the next tab"
+        "Can you switch to the next tab?"
       ],
       "setup": {
         "state": "Chrome has two tabs open, the first selected.",
@@ -966,7 +989,7 @@
       "variants": [
         "move the mouse to the top left corner",
         "Move the mouse to the top left corner.",
-        "Can you move the mouse to the top left corner?"
+        "Please move the mouse to the top left corner"
       ],
       "setup": {
         "needs": [
@@ -991,7 +1014,7 @@
       "say": "format see",
       "variants": [
         "Format see.",
-        "Please format see"
+        "Can you format see?"
       ],
       "setup": {},
       "expect": {
@@ -1012,7 +1035,7 @@
       "variants": [
         "close this tab",
         "Close this tab.",
-        "Can you close this tab?"
+        "Please close this tab"
       ],
       "setup": {
         "state": "Safari has two tabs open.",
@@ -1044,7 +1067,7 @@
       "variants": [
         "close this window",
         "Close this window.",
-        "Please close this window"
+        "Can you close this window?"
       ],
       "setup": {
         "front": "Finder",
@@ -1074,7 +1097,7 @@
       "variants": [
         "new window",
         "New window.",
-        "Can you new window?"
+        "Please new window"
       ],
       "setup": {
         "front": "Finder",
@@ -1105,7 +1128,7 @@
       "variants": [
         "scroll down",
         "Scroll down.",
-        "Please scroll down"
+        "Can you scroll down?"
       ],
       "setup": {
         "state": "Safari shows a long page.",
@@ -1136,7 +1159,7 @@
       "variants": [
         "scroll up",
         "Scroll up.",
-        "Can you scroll up?"
+        "Please scroll up"
       ],
       "setup": {
         "state": "Safari shows a long page, scrolled to the middle.",
@@ -1167,7 +1190,7 @@
       "variants": [
         "type the following see you at noon",
         "Type the following, see you at noon.",
-        "Please type the following, see you at noon",
+        "Can you type the following, see you at noon?",
         "Type the following: see you at noon."
       ],
       "setup": {
@@ -1199,7 +1222,7 @@
       "variants": [
         "type hello world",
         "Type hello world.",
-        "Can you type hello world?"
+        "Please type hello world"
       ],
       "setup": {
         "state": "TextEdit has the caret in an empty document.",
@@ -1229,7 +1252,7 @@
       "variants": [
         "press return",
         "Press return.",
-        "Please press return"
+        "Can you press return?"
       ],
       "setup": {
         "front": "TextEdit",
@@ -1259,7 +1282,7 @@
       "variants": [
         "press escape",
         "Press escape.",
-        "Can you press escape?"
+        "Please press escape"
       ],
       "setup": {
         "state": "TextEdit's Save dialog is open.",
@@ -1290,7 +1313,7 @@
       "variants": [
         "click save",
         "Click Save.",
-        "Please click Save",
+        "Can you click Save?",
         "Click the Save button.",
         "click on save"
       ],
@@ -1321,7 +1344,7 @@
       "variants": [
         "switch to safari",
         "Switch to Safari.",
-        "Can you switch to Safari?"
+        "Please switch to Safari"
       ],
       "setup": {
         "front": "Finder",
@@ -1345,7 +1368,7 @@
       "variants": [
         "open notes",
         "Open Notes.",
-        "Please open Notes",
+        "Can you open Notes?",
         "Open the Notes app."
       ],
       "setup": {
@@ -1367,7 +1390,7 @@
       "variants": [
         "quit safari",
         "Quit Safari.",
-        "Can you quit Safari?"
+        "Please quit Safari"
       ],
       "setup": {
         "open": [
@@ -1395,7 +1418,7 @@
       "variants": [
         "copy",
         "Copy.",
-        "Please copy"
+        "Can you copy?"
       ],
       "setup": {
         "front": "TextEdit",
@@ -1426,7 +1449,7 @@
       "variants": [
         "paste",
         "Paste.",
-        "Can you paste?"
+        "Please paste"
       ],
       "setup": {
         "state": "A word is on the clipboard and the caret is in the document.",
@@ -1457,7 +1480,7 @@
       "variants": [
         "cut",
         "Cut.",
-        "Please cut"
+        "Can you cut?"
       ],
       "setup": {
         "front": "TextEdit",
@@ -1488,7 +1511,7 @@
       "variants": [
         "undo",
         "Undo.",
-        "Can you undo?"
+        "Please undo"
       ],
       "setup": {
         "state": "A word was just typed in TextEdit.",
@@ -1519,7 +1542,7 @@
       "variants": [
         "redo",
         "Redo.",
-        "Please redo"
+        "Can you redo?"
       ],
       "setup": {
         "state": "Typing was just undone in TextEdit.",
@@ -1550,7 +1573,7 @@
       "variants": [
         "select all",
         "Select all.",
-        "Can you select all?"
+        "Please select all"
       ],
       "setup": {
         "front": "TextEdit",
@@ -1580,7 +1603,7 @@
       "variants": [
         "save this document",
         "Save this document.",
-        "Please save this document"
+        "Can you save this document?"
       ],
       "setup": {
         "state": "TextEdit has an unsaved document.",
@@ -1611,7 +1634,7 @@
       "variants": [
         "find invoice on this page",
         "Find invoice on this page.",
-        "Can you find invoice on this page?"
+        "Please find invoice on this page"
       ],
       "setup": {
         "state": "Safari shows a page that contains the word invoice.",
@@ -1649,7 +1672,7 @@
       "variants": [
         "reload the page",
         "Reload the page.",
-        "Please reload the page"
+        "Can you reload the page?"
       ],
       "setup": {
         "front": "Safari",
@@ -1679,7 +1702,7 @@
       "variants": [
         "go back",
         "Go back.",
-        "Can you go back?"
+        "Please go back"
       ],
       "setup": {
         "state": "Safari has followed one link.",
@@ -1716,7 +1739,7 @@
       "variants": [
         "zoom in",
         "Zoom in.",
-        "Please zoom in"
+        "Can you zoom in?"
       ],
       "setup": {
         "front": "Safari",
@@ -1746,7 +1769,7 @@
       "variants": [
         "search the web for weather in paris",
         "Search the web for weather in Paris.",
-        "Can you search the web for weather in Paris?"
+        "Please search the web for weather in Paris"
       ],
       "setup": {
         "front": "Safari"
@@ -1888,7 +1911,7 @@
       "variants": [
         "open safari and open a new tab",
         "Open Safari and open a new tab.",
-        "Please open Safari and open a new tab",
+        "Can you open Safari and open a new tab?",
         "Open Safari, and open a new tab.",
         "open safari and open a newtab"
       ],
@@ -1921,7 +1944,7 @@
       "variants": [
         "open calculator and add 2 and 2",
         "Open Calculator and add 2 and 2.",
-        "Can you open Calculator and add 2 and 2?",
+        "Please open Calculator and add 2 and 2",
         "Open Calculator, and add 2 and 2.",
         "open calculator and add two and two"
       ],
@@ -1959,7 +1982,7 @@
       "variants": [
         "open notes and type hello",
         "Open Notes and type hello.",
-        "Please open Notes and type hello",
+        "Can you open Notes and type hello?",
         "Open Notes, and type hello."
       ],
       "setup": {
