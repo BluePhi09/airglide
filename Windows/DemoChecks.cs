@@ -40,7 +40,7 @@ static class DemoChecks
         readonly Thread watcher;
         readonly Stopwatch clock = Stopwatch.StartNew();
         long lastBeat, stepLongest, longest;
-        volatile bool done;
+        volatile bool done, paused;
         volatile string doing = "";
         public readonly List<string> Stalls = new();
         public Func<string> Activity = () => "";
@@ -59,7 +59,7 @@ static class DemoChecks
                 bool stalled = false;
                 while (!done)
                 {
-                    long gap = clock.ElapsedMilliseconds - Interlocked.Read(ref lastBeat);
+                    long gap = paused ? 0 : clock.ElapsedMilliseconds - Interlocked.Read(ref lastBeat);
                     if (gap > Interlocked.Read(ref stepLongest)) Interlocked.Exchange(ref stepLongest, gap);
                     if (gap > Interlocked.Read(ref longest)) Interlocked.Exchange(ref longest, gap);
                     if (gap > InterfaceLimit && !stalled)
@@ -75,6 +75,16 @@ static class DemoChecks
         }
 
         public string Step = "";
+        /// While the check itself tidies up between rounds, the interface thread is busy with the check, not with Airglide.
+        public bool Paused
+        {
+            get => paused;
+            set
+            {
+                Interlocked.Exchange(ref lastBeat, clock.ElapsedMilliseconds);
+                paused = value;
+            }
+        }
         public long Longest => Interlocked.Read(ref longest);
         public long TakeStepLongest() => Interlocked.Exchange(ref stepLongest, 0);
         public void Dispose()
@@ -207,6 +217,7 @@ static class DemoChecks
                 Process? edge = null;
                 nint edgeWindow = 0;
                 bool all = true;
+                watch.Paused = true;
                 try
                 {
                     // Edge with a profile of its own and a long page that says in its title how far it was scrolled, behind Notepad.
@@ -234,6 +245,7 @@ static class DemoChecks
                     LiveDesktopDriver.Foreground(notepad);
                     await Checks.Until(() => GetForegroundWindow() == notepad);
                     await Task.Delay(300);
+                    watch.Paused = false;
 
                     var tools = () => session.Current.Tools;
                     bool Above(Window window) => PointerChecks.Place(Handle(window)) is int place && place >= 0 &&
@@ -511,6 +523,7 @@ static class DemoChecks
                 }
                 finally
                 {
+                    watch.Paused = true;
                     foreach (var window in Results()) window.Close();
                     FileRevealChecks.CloseUnder(scratch);
                     try { if (edge is { HasExited: false }) edge.Kill(true); } catch (InvalidOperationException) { }
@@ -521,6 +534,7 @@ static class DemoChecks
                         finally { helper.Dispose(); }
                     Calculator.CloseStartedSince(began);
                     await Task.Delay(500);
+                    watch.Paused = false;
                 }
                 if (all) passed++;
                 Write($"round {round} · {(all ? "PASSED" : "FAILED")} · interface longest gap so far {watch.Longest} ms");
@@ -528,6 +542,8 @@ static class DemoChecks
         }
         finally
         {
+            // The watch ends with the script, before the check tidies up.
+            watch.Dispose();
             lock (watch.Stalls) foreach (var stall in watch.Stalls) Write(stall);
             Write($"# summary · process {Environment.ProcessId} · {passed} of {rounds} round(s) passed · slowest “{slowest.Words}” {slowest.Ms} ms in round {slowest.Round} · " +
                 $"interface longest gap {watch.Longest} ms · {watch.Stalls.Count} stall(s) · {process.Elapsed.TotalSeconds:0} s");
