@@ -40,7 +40,11 @@ class Program
             StartupTimer.Mark("profiles read");
             var bar = new Bar(prefs,launch);
             StartupTimer.Mark("bar built");
-            if (Timings.Active is { } timings) bar.ContentRendered += (_,_) => timings.Visible();
+            if (Timings.Active is { } timings)
+            {
+                bar.ContentRendered += (_,_) => timings.Visible();
+                InterfaceWatch.Start(app.Dispatcher,bar.Session,timings);
+            }
             app.Exit += (_,_) => bar.Dispose();
             bar.Launch(Args.Contains("--demo"));
             StartupTimer.Mark("first window opened");

@@ -367,6 +367,18 @@ sealed class Timings : IDisposable
         }
     }
 
+    /// The interface thread had not run a posted step for a while, or a task's step has been running for a while. Written as
+    /// it is noticed, with what was running, and again when the interface runs again, so a hang names the step even when
+    /// Airglide never comes back.
+    public void Stalled(string mark, TimeSpan waited, string doing, bool ended = false)
+    {
+        lock (gate)
+        {
+            var now = clock();
+            Line(now, working.Values.FirstOrDefault(), mark, $"ms={Ms(waited)}{(ended ? " ended=true" : "")} doing={Value(doing)}");
+        }
+    }
+
     /// The person allowed the review once. The wait is their time, not Airglide's.
     public void Approved(Guid worker)
     {
