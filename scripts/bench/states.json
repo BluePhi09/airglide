@@ -1,0 +1,15 @@
+{
+  "TextEdit has the caret in an empty document.": [],
+  "TextEdit has an unsaved document.": [{"keys": "cmd+n"}, {"type": "Draft"}],
+  "TextEdit's Save dialog is open.": [{"keys": "cmd+n"}, {"type": "Draft"}, {"keys": "cmd+s", "wait": 1200}],
+  "A word was just typed in TextEdit.": [{"type": "invoice"}],
+  "Typing was just undone in TextEdit.": [{"type": "invoice"}, {"keys": "cmd+z"}],
+  "A word is on the clipboard and the caret is in the document.": [{"clipboard": "invoice"}],
+  "Chrome has two tabs open.": [{"keys": "cmd+t", "wait": 1000}],
+  "Chrome has two tabs open, the first selected.": [{"keys": "cmd+t", "wait": 1000}, {"keys": "cmd+1"}],
+  "Safari has two tabs open.": [{"keys": "cmd+t", "wait": 1000}],
+  "Safari shows a long page.": [{"page": "pages/long.html"}],
+  "Safari shows a long page, scrolled to the middle.": [{"page": "pages/long.html"}, {"keys": "pagedown"}, {"keys": "pagedown"}, {"keys": "pagedown"}],
+  "Safari shows a page that contains the word invoice.": [{"page": "pages/invoice.html"}],
+  "Safari has followed one link.": [{"page": "pages/first.html", "wait": 2000}]
+}
