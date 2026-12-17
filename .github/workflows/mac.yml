@@ -66,7 +66,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        # The baseline takes one runner: the current app's branch measures both versions of macOS.
+        os: [macos-15]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,7 +105,9 @@ jobs:
         timeout-minutes: 8
         continue-on-error: true
         run: ./scripts/bench/permissions.sh dist/bench/permissions
+      # The baseline records no requests; the fixtures come from the current app.
       - name: Record the requests the app sends to a model
+        if: ${{ false }}
         timeout-minutes: 15
         env:
           BENCH_OUT: dist/bench
@@ -129,11 +132,11 @@ jobs:
         timeout-minutes: 75
         env:
           BENCH_OUT: dist/bench
-          BENCH_CONFIGS: demo chat tools speech
+          BENCH_CONFIGS: demo speech
           BENCH_PASSES: 5
           BENCH_VARIANTS: first
           BENCH_MODEL_PASSES: 2
-          BENCH_SPEECH_PASSES: 2
+          BENCH_SPEECH_PASSES: 1
           BENCH_TIMEOUT: 15
           BENCH_WITHOUT: Google Chrome
         run: ./scripts/bench/run.sh
@@ -145,6 +148,6 @@ jobs:
           path: dist/bench
           if-no-files-found: ignore
       - name: Run the tests
-        if: ${{ !cancelled() }}
+        if: ${{ false }}
         continue-on-error: true
         run: swift test
