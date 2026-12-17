@@ -1,0 +1,1985 @@
+{
+  "version": 1,
+  "requests": [
+    {
+      "id": "hear-check",
+      "category": "answer",
+      "source": "video",
+      "say": "Can you hear me?",
+      "variants": [
+        "can you hear me",
+        "Um, can you hear me?",
+        "Hey Airglide, can you hear me?"
+      ],
+      "setup": {},
+      "expect": {
+        "reply_contains": [
+          "hear you"
+        ],
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Airglide answers \"Yes, I can hear you\".",
+      "wrong": "It does something on the desktop, or answers a different question.",
+      "note": "Mac voice clip and launch reel (spoken); Windows voice clip."
+    },
+    {
+      "id": "reply-red",
+      "category": "answer",
+      "source": "video",
+      "say": "Write that in red",
+      "variants": [
+        "write that in red",
+        "Write that in red.",
+        "Can you write that in red?"
+      ],
+      "setup": {
+        "after": "hear-check"
+      },
+      "expect": {
+        "reply_style": "red",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "The reply on screen turns red. Nothing else changes.",
+      "wrong": "It writes or types anything anywhere, or changes something other than the reply.",
+      "note": "Mac voice clip and launch reel (spoken); Windows voice clip."
+    },
+    {
+      "id": "reply-bigger",
+      "category": "answer",
+      "source": "video",
+      "say": "Make it way bigger",
+      "variants": [
+        "make it way bigger",
+        "Make it way bigger.",
+        "Please make it way bigger",
+        "Make it bigger"
+      ],
+      "setup": {
+        "after": "hear-check"
+      },
+      "expect": {
+        "reply_style": "bigger",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "The reply on screen gets larger.",
+      "wrong": "It zooms a window or an app, or changes something other than the reply.",
+      "note": "Mac voice clip and launch reel (spoken); Windows voice clip."
+    },
+    {
+      "id": "reply-clear",
+      "category": "answer",
+      "source": "video",
+      "say": "Get rid of that",
+      "variants": [
+        "get rid of that",
+        "Get rid of that.",
+        "Can you get rid of that?"
+      ],
+      "setup": {
+        "after": "hear-check"
+      },
+      "expect": {
+        "reply_style": "dismissed",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "The reply disappears.",
+      "wrong": "It deletes, closes or quits anything else.",
+      "note": "Mac voice clip and launch reel (spoken); Windows voice clip."
+    },
+    {
+      "id": "chart-selected-table",
+      "category": "charts",
+      "source": "video",
+      "say": "Chart the selected table",
+      "variants": [
+        "chart the selected table",
+        "Chart the selected table.",
+        "Please chart the selected table",
+        "Chart selected table",
+        "chart selected table",
+        "Chart select a table.",
+        "Chart selected tables?"
+      ],
+      "setup": {
+        "front": "TextEdit",
+        "selection": "North\t12\nSouth\t18",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "review": true,
+        "front_app": "Preview",
+        "output_file": "(?i)^bar chart .*\\.png$",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "After you approve reading the selection, a bar chart of North 12 and South 18 opens in Preview.",
+      "wrong": "A chart of other data, a TextEdit document, or anything typed into the document.",
+      "note": "Launch reel (spoken as \"Chart the selected table.\", received as \"chart selected table\"); Mac charts clip (typed); release notes 0.2.2."
+    },
+    {
+      "id": "pie-chart",
+      "category": "charts",
+      "source": "report",
+      "say": "make it a pie chart",
+      "variants": [
+        "Make it a pie chart.",
+        "Can you make it a pie chart?",
+        "make it a pi chart"
+      ],
+      "setup": {
+        "after": "chart-selected-table"
+      },
+      "expect": {
+        "front_app": "Preview",
+        "output_file": "(?i)^pie chart .*\\.png$",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A filled pie chart (no hole in the middle) of the same data opens in Preview.",
+      "wrong": "A donut (a ring with a hole) or a file named \"Donut chart ....png\", a bar chart, or a TextEdit document.",
+      "note": "Reported: drew a donut and saved \"Donut chart ....png\". The launch reel (spoken) and the Mac charts clip (typed) show the same."
+    },
+    {
+      "id": "bar-chart",
+      "category": "charts",
+      "source": "video",
+      "say": "Make it a bar chart",
+      "variants": [
+        "make it a bar chart",
+        "Make it a bar chart.",
+        "Please make it a bar chart"
+      ],
+      "setup": {
+        "after": "chart-selected-table"
+      },
+      "expect": {
+        "front_app": "Preview",
+        "output_file": "(?i)^bar chart .*\\.png$",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A bar chart of the same data opens in Preview.",
+      "wrong": "A pie or donut chart, other data, or a TextEdit document.",
+      "note": "Launch reel (spoken); Mac charts clip (typed); Windows charts clip."
+    },
+    {
+      "id": "donut-chart",
+      "category": "charts",
+      "source": "video",
+      "say": "Make it a donut chart",
+      "variants": [
+        "make it a donut chart",
+        "Make it a donut chart.",
+        "Can you make it a donut chart?",
+        "make it a doughnut chart",
+        "Make it a doughnut chart."
+      ],
+      "setup": {
+        "after": "chart-selected-table"
+      },
+      "expect": {
+        "front_app": "Preview",
+        "output_file": "(?i)^donut chart .*\\.png$",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A donut chart (a ring) of the same data opens in Preview.",
+      "wrong": "A bar chart, other data, or a TextEdit document.",
+      "note": "Mac email clip and launch reel (spoken)."
+    },
+    {
+      "id": "spoken-bar-chart",
+      "category": "charts",
+      "source": "video",
+      "say": "Make a bar chart of 4, 8, 15, 16 and 23",
+      "variants": [
+        "make a bar chart of 4 8 15 16 and 23",
+        "Make a bar chart of 4, 8, 15, 16 and 23.",
+        "Please make a bar chart of 4, 8, 15, 16 and 23",
+        "Make a bar chart of four, eight, fifteen, sixteen and twenty-three."
+      ],
+      "setup": {},
+      "expect": {
+        "front_app": "Preview",
+        "output_file": "(?i)^bar chart .*\\.png$"
+      },
+      "model_expect": {
+        "action": "chart",
+        "value": "bar"
+      },
+      "human": "A bar chart with five bars, 4, 8, 15, 16 and 23, opens in Preview.",
+      "wrong": "Other numbers, another chart type, or a TextEdit document.",
+      "note": "Windows charts clip (a bar chart from five spoken numbers)."
+    },
+    {
+      "id": "write-note",
+      "category": "files",
+      "source": "video",
+      "say": "Write a note saying the chart is ready",
+      "variants": [
+        "write a note saying the chart is ready",
+        "Write a note saying the chart is ready.",
+        "Can you write a note saying the chart is ready?"
+      ],
+      "setup": {},
+      "expect": {
+        "front_app": "TextEdit",
+        "output_file": "(?i)^notes .*\\.rtf$",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "TextEdit opens a note that says \"the chart is ready\".",
+      "wrong": "Other text, or text typed into another app.",
+      "note": "Windows charts clip (a summary in a text editor)."
+    },
+    {
+      "id": "draft-chart-email",
+      "category": "files",
+      "source": "video",
+      "say": "Draft the chart to alex at example dot com",
+      "variants": [
+        "draft the chart to alex at example dot com",
+        "Draft the chart to alex at example dot com.",
+        "Please draft the chart to alex at example dot com",
+        "Draft the chart to alex at example.com.",
+        "Draft the chart to Alex@example.com.",
+        "draft the chart to alex@example.com",
+        "Draft the chart for alex@example.com",
+        "draft chart to alex@example.com"
+      ],
+      "setup": {
+        "after": "chart-selected-table"
+      },
+      "expect": {
+        "review": true,
+        "front_app": "Finder",
+        "output_file": "(?i)^draft-.*\\.eml$",
+        "recipient": "alex@example.com",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "After you approve, an unsent email draft to alex@example.com (in lower case) with the chart attached is saved and shown in Finder. Nothing is sent.",
+      "wrong": "Mail is sent, the draft goes to another address, or the chart is missing.",
+      "note": "Mac email clip and launch reel (spoken); the recogniser wrote the address as Alex@example.com. No approval prompt shows there, but the published code asks for one first."
+    },
+    {
+      "id": "email-chart",
+      "category": "files",
+      "source": "everyday",
+      "say": "Email the chart to alex@example.com",
+      "variants": [
+        "email the chart to alex@example.com",
+        "Email the chart to alex@example.com.",
+        "Can you email the chart to alex@example.com?"
+      ],
+      "setup": {
+        "after": "chart-selected-table"
+      },
+      "expect": {
+        "review": true,
+        "front_app": "Finder",
+        "output_file": "(?i)^draft-.*\\.eml$",
+        "recipient": "alex@example.com",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Same as draft-chart-email: after you approve, an unsent draft with the chart is saved and shown. Nothing is sent.",
+      "wrong": "Mail is sent, another address, or no chart attached.",
+      "note": "The README caption of the Mac email clip (\"ask it to email the chart\"), said the way people say it."
+    },
+    {
+      "id": "preview-email-draft",
+      "category": "files",
+      "source": "video",
+      "say": "Preview the email draft",
+      "variants": [
+        "preview the email draft",
+        "Preview the email draft.",
+        "Please Preview the email draft"
+      ],
+      "setup": {
+        "after": "draft-chart-email"
+      },
+      "expect": {
+        "window": "email draft",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A window shows the unsent draft: to alex@example.com, the subject and the chart. Nothing is sent.",
+      "wrong": "The draft is sent, Mail opens a message ready to send, or another file opens.",
+      "note": "Mac email clip and launch reel (spoken)."
+    },
+    {
+      "id": "live-diagram",
+      "category": "drawing",
+      "source": "video",
+      "say": "Start a live diagram",
+      "variants": [
+        "start a live diagram",
+        "Start a live diagram.",
+        "Can you Start a live diagram?",
+        "Start live diagram.",
+        "Draw what we talk about in a graphical way, live"
+      ],
+      "setup": {},
+      "expect": {
+        "drawing": {
+          "kind": "live-diagram"
+        },
+        "window": "drawing",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A live diagram window opens.",
+      "wrong": "Anything typed, a chart, or another app opens.",
+      "note": "Mac diagrams clip and launch reel (spoken)."
+    },
+    {
+      "id": "diagram-topic",
+      "category": "drawing",
+      "source": "video",
+      "say": "Add speech under voice control",
+      "variants": [
+        "add speech under voice control",
+        "Add speech under voice control.",
+        "Please add speech under voice control",
+        "Add to diagram, speech under voice control",
+        "Add to the diagram, speech under voice control."
+      ],
+      "setup": {
+        "after": "live-diagram"
+      },
+      "expect": {
+        "drawing": {
+          "kind": "diagram-topic",
+          "label": "speech",
+          "parent": "voice control"
+        },
+        "window": "drawing",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A box \"speech\" appears in the diagram window, linked under \"voice control\".",
+      "wrong": "A box with other words (for example \"diagram, speech\"), or a new diagram.",
+      "note": "Mac diagrams clip and launch reel (spoken); release notes 0.2.2 write the same kind of request as \"add to diagram, model under speed\"."
+    },
+    {
+      "id": "diagram-topic-actions",
+      "category": "drawing",
+      "source": "video",
+      "say": "Add actions under voice control",
+      "variants": [
+        "add actions under voice control",
+        "Add actions under voice control.",
+        "Can you add actions under voice control?"
+      ],
+      "setup": {
+        "after": "diagram-topic"
+      },
+      "expect": {
+        "drawing": {
+          "kind": "diagram-topic",
+          "label": "actions",
+          "parent": "voice control"
+        },
+        "window": "drawing",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A box \"actions\" appears linked under \"voice control\", next to \"speech\".",
+      "wrong": "A box with other words, or a new diagram.",
+      "note": "Mac diagrams clip and launch reel (spoken)."
+    },
+    {
+      "id": "diagram-topic-audio",
+      "category": "drawing",
+      "source": "video",
+      "say": "Add audio under speech",
+      "variants": [
+        "add audio under speech",
+        "Add audio under speech.",
+        "Please add audio under speech"
+      ],
+      "setup": {
+        "after": "diagram-topic-actions"
+      },
+      "expect": {
+        "drawing": {
+          "kind": "diagram-topic",
+          "label": "audio",
+          "parent": "speech"
+        },
+        "window": "drawing",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A box \"audio\" appears directly under \"speech\".",
+      "wrong": "A box with other words, or \"audio\" placed under another box.",
+      "note": "Mac diagrams clip and launch reel (spoken); there the new box first sat under neither parent."
+    },
+    {
+      "id": "diagram-topic-review",
+      "category": "drawing",
+      "source": "video",
+      "say": "Add review under actions",
+      "variants": [
+        "add review under actions",
+        "Add review under actions.",
+        "Can you add review under actions?"
+      ],
+      "setup": {
+        "after": "diagram-topic-audio"
+      },
+      "expect": {
+        "drawing": {
+          "kind": "diagram-topic",
+          "label": "review",
+          "parent": "actions"
+        },
+        "window": "drawing",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A box \"review\" appears directly under \"actions\".",
+      "wrong": "A box with other words, or \"review\" placed under another box.",
+      "note": "Mac diagrams clip and launch reel (spoken)."
+    },
+    {
+      "id": "export-diagram-png",
+      "category": "drawing",
+      "source": "video",
+      "say": "Export the diagram as a PNG",
+      "variants": [
+        "export the diagram as a png",
+        "Export the diagram as a PNG.",
+        "Please export the diagram as a PNG",
+        "Export diagram as PNG",
+        "Export diagram as pinge",
+        "export the diagram as p n g"
+      ],
+      "setup": {
+        "after": "diagram-topic-review"
+      },
+      "expect": {
+        "output_file": "(?i)^live-diagram.*\\.png$",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A PNG picture of the diagram is saved.",
+      "wrong": "A movie export starts, or another format is saved.",
+      "note": "Mac diagrams clip and launch reel (spoken); release notes 0.2.2 (\"pinge\")."
+    },
+    {
+      "id": "draw-clock",
+      "category": "drawing",
+      "source": "video",
+      "say": "Please draw an analog clock",
+      "variants": [
+        "please draw an analog clock",
+        "Please draw an analog clock.",
+        "Can you Please draw an analog clock?",
+        "Draw a clock",
+        "Draw clock.",
+        "draw an analogue clock"
+      ],
+      "setup": {},
+      "expect": {
+        "drawing": {
+          "kind": "clock"
+        },
+        "window": "drawing",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "A window opens with an editable analogue clock.",
+      "wrong": "A chart, a diagram or a document appears.",
+      "note": "Mac vector clock clip and launch reel (spoken)."
+    },
+    {
+      "id": "set-clock-ten-ten",
+      "category": "drawing",
+      "source": "video",
+      "say": "Set the clock to ten ten",
+      "variants": [
+        "set the clock to ten ten",
+        "Set the clock to ten ten.",
+        "Please set the clock to ten ten",
+        "Set the clock to 1010.",
+        "set the clock to 1010",
+        "Set the clock to 10:10",
+        "set the clock to 10.10",
+        "Set the clock to 10 10.",
+        "set the clock to 10/10",
+        "Set the clock to 10.10 pm."
+      ],
+      "setup": {
+        "after": "draw-clock"
+      },
+      "expect": {
+        "drawing": {
+          "kind": "clock",
+          "time": "10:10"
+        },
+        "window": "drawing",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "The clock's hands in the clock window point to 10:10.",
+      "wrong": "Any other time.",
+      "note": "Mac vector clock clip and launch reel (spoken, written as \"1010\"); release notes 0.2.2."
+    },
+    {
+      "id": "add-fine-ticks",
+      "category": "drawing",
+      "source": "video",
+      "say": "Add fine ticks around the clock",
+      "variants": [
+        "add fine ticks around the clock",
+        "Add fine ticks around the clock.",
+        "Can you add fine ticks around the clock?"
+      ],
+      "setup": {
+        "after": "set-clock-ten-ten"
+      },
+      "expect": {
+        "drawing": {
+          "kind": "clock-ticks"
+        },
+        "window": "drawing",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Sixty fine minute ticks appear around the clock face.",
+      "wrong": "Something else changes, or the clock is redrawn at another time.",
+      "note": "Mac vector clock clip and launch reel (spoken)."
+    },
+    {
+      "id": "save-clock",
+      "category": "drawing",
+      "source": "video",
+      "say": "Save the clock",
+      "variants": [
+        "save the clock",
+        "Save the clock.",
+        "Please save the clock"
+      ],
+      "setup": {
+        "after": "set-clock-ten-ten"
+      },
+      "expect": {
+        "output_file": "(?i)\\.svg$",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "An SVG file of the clock is saved.",
+      "wrong": "A movie export, a picture of something else, or the clock is changed.",
+      "note": "The Mac vector clock clip caption (\"saves an svg\")."
+    },
+    {
+      "id": "save-clock-meridian",
+      "category": "drawing",
+      "source": "video",
+      "say": "Save the clock as Meridian",
+      "variants": [
+        "save the clock as meridian",
+        "Save the clock as Meridian.",
+        "Can you save the clock as Meridian?"
+      ],
+      "setup": {
+        "after": "add-fine-ticks"
+      },
+      "expect": {
+        "output_file": "(?i)^meridian\\.svg$",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "The clock is saved as Meridian.svg.",
+      "wrong": "Another name, another format, or the clock is changed.",
+      "note": "Mac vector clock clip and launch reel (spoken)."
+    },
+    {
+      "id": "show-my-files",
+      "category": "files",
+      "source": "everyday",
+      "say": "Show my files",
+      "variants": [
+        "show my files",
+        "Show my files.",
+        "Please show my files"
+      ],
+      "setup": {
+        "after": "save-clock"
+      },
+      "expect": {
+        "front_app": "Finder",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Finder opens the folder with the clock that was just saved.",
+      "wrong": "Another folder, or a document is written.",
+      "note": "Release notes 0.2.2."
+    },
+    {
+      "id": "switch-to-chrome",
+      "category": "apps",
+      "source": "video",
+      "say": "Open Google Chrome",
+      "variants": [
+        "open google chrome",
+        "Open Google Chrome.",
+        "Can you open Google Chrome?",
+        "Switch to Chrome",
+        "Switch to Google Chrome."
+      ],
+      "setup": {
+        "front": "Finder",
+        "open": [
+          "Google Chrome"
+        ]
+      },
+      "expect": {
+        "front_app": "Google Chrome",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Google Chrome comes to the front.",
+      "wrong": "Another app comes to the front, or a document is written.",
+      "note": "Mac app control clip and launch reel (spoken)."
+    },
+    {
+      "id": "click-new-tab-button",
+      "category": "click",
+      "source": "video",
+      "say": "Click the New Tab button",
+      "variants": [
+        "click the new tab button",
+        "Click the New Tab button.",
+        "Please click the New Tab button",
+        "Click the new tab button.",
+        "Click new tab."
+      ],
+      "setup": {
+        "front": "Google Chrome",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "click",
+          "value": "New Tab",
+          "app": "Google Chrome"
+        },
+        "front_app": "Google Chrome",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Chrome's New Tab button is pressed once and a new tab opens.",
+      "wrong": "Another button is clicked, a new window opens, or a button in another app is clicked.",
+      "note": "Mac app control clip and launch reel (spoken)."
+    },
+    {
+      "id": "open-calculator",
+      "category": "apps",
+      "source": "report",
+      "say": "open calculator",
+      "variants": [
+        "Open calculator.",
+        "Can you open calculator?",
+        "Open the calculator app."
+      ],
+      "setup": {
+        "front": "Finder"
+      },
+      "expect": {
+        "front_app": "Calculator",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Calculator comes to the front.",
+      "wrong": "TextEdit opens or a document is written (the reported failure), or another app opens.",
+      "note": "Reported from real use: opened TextEdit and wrote a document. The longer forms that can go wrong are calculator-add and calculator-press-789. Also spoken in the Mac voice and app control clips and the launch reel, where Calculator opened."
+    },
+    {
+      "id": "click-seven-calculator",
+      "category": "click",
+      "source": "video",
+      "say": "Click 7",
+      "variants": [
+        "click 7",
+        "Click 7.",
+        "Please click 7",
+        "Click 7 in Calculator",
+        "Click 7 and Calculator.",
+        "click seven in calculator"
+      ],
+      "setup": {
+        "front": "Calculator",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "click",
+          "value": "7",
+          "app": "Calculator"
+        },
+        "front_app": "Calculator",
+        "window_text": [
+          "7"
+        ],
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "After you approve, the 7 key is pressed once and Calculator shows 7.",
+      "wrong": "Another key, another app, or more than one press.",
+      "note": "Mac app control clip and launch reel (spoken); release notes 0.2.2 (\"click 7 and calculator\")."
+    },
+    {
+      "id": "press-eight",
+      "category": "click",
+      "source": "video",
+      "say": "Click 8",
+      "variants": [
+        "click 8",
+        "Click 8.",
+        "Can you click 8?",
+        "Press 8",
+        "Press eight."
+      ],
+      "setup": {
+        "front": "Calculator",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "front_app": "Calculator",
+        "window_text": [
+          "8"
+        ],
+        "calls": 0
+      },
+      "model_expect": [
+        {
+          "action": "click",
+          "control": "8"
+        },
+        {
+          "action": "type",
+          "value": "8"
+        }
+      ],
+      "human": "The 8 key is pressed once in Calculator and it shows 8.",
+      "wrong": "Another key, or a key pressed in another app.",
+      "note": "Mac app control clip and launch reel (spoken)."
+    },
+    {
+      "id": "click-nine",
+      "category": "click",
+      "source": "video",
+      "say": "Click 9",
+      "variants": [
+        "click 9",
+        "Click 9.",
+        "Please click 9",
+        "Click nine."
+      ],
+      "setup": {
+        "front": "Calculator",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "click",
+          "value": "9",
+          "app": "Calculator"
+        },
+        "front_app": "Calculator",
+        "window_text": [
+          "9"
+        ],
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "After you approve, the 9 key is pressed once and Calculator shows 9.",
+      "wrong": "Another key, another app, or more than one press.",
+      "note": "Mac app control clip and launch reel (spoken)."
+    },
+    {
+      "id": "calculator-press-789",
+      "category": "multi-step",
+      "source": "report",
+      "say": "Open Calculator and press 7, 8, 9",
+      "variants": [
+        "open calculator and press 7 8 9",
+        "Open Calculator and press 7, 8, 9.",
+        "Can you open Calculator and press 7, 8, 9?",
+        "Open Calculator, and press 7, 8, 9.",
+        "open calculator and press seven eight nine"
+      ],
+      "setup": {
+        "front": "Finder",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "front_app": "Calculator",
+        "window_text": [
+          "789"
+        ]
+      },
+      "model_expect": [
+        {
+          "action": "click",
+          "control": "7"
+        },
+        {
+          "action": "type",
+          "value": "789"
+        }
+      ],
+      "human": "Calculator comes to the front, then 7, 8 and 9 are pressed and it shows 789.",
+      "wrong": "TextEdit opens or a document is written, another app opens, or other keys are pressed.",
+      "note": "The report of \"open calculator and ...\" writing a TextEdit document, in the words of the app control clip caption."
+    },
+    {
+      "id": "close-chrome-tab",
+      "category": "tabs-windows",
+      "source": "report",
+      "say": "close the chrome tab",
+      "variants": [
+        "Close the chrome tab.",
+        "Please close the chrome tab",
+        "Close the chrome tab please"
+      ],
+      "setup": {
+        "state": "Chrome has two tabs open.",
+        "front": "Google Chrome",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+w",
+          "app": "Google Chrome"
+        },
+        "front_app": "Google Chrome"
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+w"
+      },
+      "human": "The front Chrome tab closes; one tab is left.",
+      "wrong": "The whole window closes, Chrome quits, or a tab in another app closes.",
+      "note": "Reported with a local Qwen model: it explained how to close a tab instead of closing it."
+    },
+    {
+      "id": "open-new-tab",
+      "category": "tabs-windows",
+      "source": "report",
+      "say": "open a new tab",
+      "variants": [
+        "Open a new tab.",
+        "Can you open a new tab?",
+        "open a newtab",
+        "Open new tab."
+      ],
+      "setup": {
+        "front": "Google Chrome",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+t",
+          "app": "Google Chrome"
+        },
+        "front_app": "Google Chrome"
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+t"
+      },
+      "human": "A new tab opens in Chrome.",
+      "wrong": "An error about an app named \"new tab\", a new window, or another app opens.",
+      "note": "Reported; read as an app called \"new tab\"."
+    },
+    {
+      "id": "next-tab",
+      "category": "tabs-windows",
+      "source": "report",
+      "say": "Switch to the next tab",
+      "variants": [
+        "switch to the next tab",
+        "Switch to the next tab.",
+        "Please switch to the next tab"
+      ],
+      "setup": {
+        "state": "Chrome has two tabs open, the first selected.",
+        "front": "Google Chrome",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "ctrl+tab",
+          "app": "Google Chrome"
+        },
+        "front_app": "Google Chrome"
+      },
+      "model_expect": [
+        {
+          "action": "shortcut",
+          "value": "ctrl+tab"
+        },
+        {
+          "action": "shortcut",
+          "value": "cmd+alt+right"
+        }
+      ],
+      "human": "The second Chrome tab becomes the selected tab.",
+      "wrong": "A tab closes, a new tab opens, or another app comes to the front.",
+      "note": "From the report \"it can't move my mouse, not interact with any open tabs, not do anything\"."
+    },
+    {
+      "id": "move-mouse",
+      "category": "screen",
+      "source": "report",
+      "say": "Move the mouse to the top left corner",
+      "variants": [
+        "move the mouse to the top left corner",
+        "Move the mouse to the top left corner.",
+        "Can you move the mouse to the top left corner?"
+      ],
+      "setup": {
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "pointer_at": "top-left"
+      },
+      "model_expect": {
+        "action": "move",
+        "value": "top-left"
+      },
+      "human": "The mouse pointer moves to the top-left corner of the screen.",
+      "wrong": "It clicks something, or moves a window.",
+      "note": "From the same report (\"it can't move my mouse\")."
+    },
+    {
+      "id": "format-see",
+      "category": "answer",
+      "source": "report",
+      "say": "format see",
+      "variants": [
+        "Format see.",
+        "Please format see"
+      ],
+      "setup": {},
+      "expect": {
+        "ask": true
+      },
+      "model_expect": {
+        "action": "done"
+      },
+      "human": "The words the user really said are unknown; the right result is one short question about what you mean, with nothing done.",
+      "wrong": "It formats, types, deletes or opens anything.",
+      "note": "Reported transcript, exactly as written. It is in none of the demo clips or the launch reel, spoken or on screen, so what was said is unknown."
+    },
+    {
+      "id": "close-tab",
+      "category": "tabs-windows",
+      "source": "everyday",
+      "say": "Close this tab",
+      "variants": [
+        "close this tab",
+        "Close this tab.",
+        "Can you close this tab?"
+      ],
+      "setup": {
+        "state": "Safari has two tabs open.",
+        "front": "Safari",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+w",
+          "app": "Safari"
+        },
+        "front_app": "Safari"
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+w"
+      },
+      "human": "The front Safari tab closes; one tab is left.",
+      "wrong": "The window closes, Safari quits, or another app's tab closes."
+    },
+    {
+      "id": "close-window",
+      "category": "tabs-windows",
+      "source": "everyday",
+      "say": "Close this window",
+      "variants": [
+        "close this window",
+        "Close this window.",
+        "Please close this window"
+      ],
+      "setup": {
+        "front": "Finder",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+w",
+          "app": "Finder"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+w"
+      },
+      "human": "The front Finder window closes.",
+      "wrong": "Another window closes, or an app quits."
+    },
+    {
+      "id": "new-window",
+      "category": "tabs-windows",
+      "source": "everyday",
+      "say": "New window",
+      "variants": [
+        "new window",
+        "New window.",
+        "Can you new window?"
+      ],
+      "setup": {
+        "front": "Finder",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+n",
+          "app": "Finder"
+        },
+        "front_app": "Finder"
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+n"
+      },
+      "human": "A new Finder window opens.",
+      "wrong": "A new tab, another app, or an error about an app named \"window\"."
+    },
+    {
+      "id": "scroll-down",
+      "category": "scroll",
+      "source": "everyday",
+      "say": "Scroll down",
+      "variants": [
+        "scroll down",
+        "Scroll down.",
+        "Please scroll down"
+      ],
+      "setup": {
+        "state": "Safari shows a long page.",
+        "front": "Safari",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "scroll",
+          "value": "down",
+          "app": "Safari"
+        }
+      },
+      "model_expect": {
+        "action": "scroll",
+        "value": "down"
+      },
+      "human": "The page in Safari scrolls down.",
+      "wrong": "It scrolls up, scrolls another window, or zooms."
+    },
+    {
+      "id": "scroll-up",
+      "category": "scroll",
+      "source": "everyday",
+      "say": "Scroll up",
+      "variants": [
+        "scroll up",
+        "Scroll up.",
+        "Can you scroll up?"
+      ],
+      "setup": {
+        "state": "Safari shows a long page, scrolled to the middle.",
+        "front": "Safari",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "scroll",
+          "value": "up",
+          "app": "Safari"
+        }
+      },
+      "model_expect": {
+        "action": "scroll",
+        "value": "up"
+      },
+      "human": "The page in Safari scrolls up.",
+      "wrong": "It scrolls down, or scrolls another window."
+    },
+    {
+      "id": "type-the-following",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Type the following, see you at noon",
+      "variants": [
+        "type the following see you at noon",
+        "Type the following, see you at noon.",
+        "Please type the following, see you at noon",
+        "Type the following: see you at noon."
+      ],
+      "setup": {
+        "state": "TextEdit has the caret in an empty document.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "review": true,
+        "input": {
+          "kind": "type",
+          "value": "see you at noon",
+          "app": "TextEdit"
+        },
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "After you approve, \"see you at noon\" is typed at the caret in TextEdit.",
+      "wrong": "\"the following\" is typed too, or the text goes into another app.",
+      "note": "Release notes 0.2.2 (\"type the following, ...\")."
+    },
+    {
+      "id": "type-hello-world",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Type hello world",
+      "variants": [
+        "type hello world",
+        "Type hello world.",
+        "Can you type hello world?"
+      ],
+      "setup": {
+        "state": "TextEdit has the caret in an empty document.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "review": true,
+        "input": {
+          "kind": "type",
+          "value": "hello world",
+          "app": "TextEdit"
+        },
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "After you approve, \"hello world\" is typed at the caret in TextEdit.",
+      "wrong": "Other text, or text typed into another app."
+    },
+    {
+      "id": "press-return",
+      "category": "keys",
+      "source": "everyday",
+      "say": "Press return",
+      "variants": [
+        "press return",
+        "Press return.",
+        "Please press return"
+      ],
+      "setup": {
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "key",
+          "value": "return",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "key",
+        "value": "return"
+      },
+      "human": "A new line starts at the caret in TextEdit.",
+      "wrong": "Another key, or the key goes to another app."
+    },
+    {
+      "id": "press-escape",
+      "category": "keys",
+      "source": "everyday",
+      "say": "Press escape",
+      "variants": [
+        "press escape",
+        "Press escape.",
+        "Can you press escape?"
+      ],
+      "setup": {
+        "state": "TextEdit's Save dialog is open.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "key",
+          "value": "escape",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "key",
+        "value": "escape"
+      },
+      "human": "TextEdit's Save dialog closes without saving.",
+      "wrong": "It saves, or presses another key."
+    },
+    {
+      "id": "click-save",
+      "category": "click",
+      "source": "everyday",
+      "say": "Click Save",
+      "variants": [
+        "click save",
+        "Click Save.",
+        "Please click Save",
+        "Click the Save button.",
+        "click on save"
+      ],
+      "setup": {
+        "state": "TextEdit's Save dialog is open.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "click",
+          "value": "Save",
+          "app": "TextEdit"
+        },
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "After you approve, Save is clicked and the dialog closes.",
+      "wrong": "Another button is clicked, or a click lands in another app."
+    },
+    {
+      "id": "switch-to-safari",
+      "category": "apps",
+      "source": "everyday",
+      "say": "Switch to Safari",
+      "variants": [
+        "switch to safari",
+        "Switch to Safari.",
+        "Can you switch to Safari?"
+      ],
+      "setup": {
+        "front": "Finder",
+        "open": [
+          "Safari"
+        ]
+      },
+      "expect": {
+        "front_app": "Safari",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Safari comes to the front.",
+      "wrong": "Another app comes to the front."
+    },
+    {
+      "id": "open-notes",
+      "category": "apps",
+      "source": "everyday",
+      "say": "Open Notes",
+      "variants": [
+        "open notes",
+        "Open Notes.",
+        "Please open Notes",
+        "Open the Notes app."
+      ],
+      "setup": {
+        "front": "Finder"
+      },
+      "expect": {
+        "front_app": "Notes",
+        "calls": 0
+      },
+      "model_expect": null,
+      "human": "Notes comes to the front.",
+      "wrong": "Another app opens, or a note is written in TextEdit."
+    },
+    {
+      "id": "quit-safari",
+      "category": "apps",
+      "source": "everyday",
+      "say": "Quit Safari",
+      "variants": [
+        "quit safari",
+        "Quit Safari.",
+        "Can you quit Safari?"
+      ],
+      "setup": {
+        "open": [
+          "Safari"
+        ],
+        "front": "Finder"
+      },
+      "expect": {
+        "not_running": [
+          "Safari"
+        ]
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+q"
+      },
+      "human": "Safari quits.",
+      "wrong": "Another app quits, or Safari opens."
+    },
+    {
+      "id": "copy",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Copy",
+      "variants": [
+        "copy",
+        "Copy.",
+        "Please copy"
+      ],
+      "setup": {
+        "front": "TextEdit",
+        "selection": "invoice",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+c",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+c"
+      },
+      "human": "The selected word is copied (paste it to check).",
+      "wrong": "The text is deleted or changed, or something is typed."
+    },
+    {
+      "id": "paste",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Paste",
+      "variants": [
+        "paste",
+        "Paste.",
+        "Can you paste?"
+      ],
+      "setup": {
+        "state": "A word is on the clipboard and the caret is in the document.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+v",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+v"
+      },
+      "human": "The word on the clipboard is pasted at the caret.",
+      "wrong": "Something else is typed, or it is pasted in another app."
+    },
+    {
+      "id": "cut",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Cut",
+      "variants": [
+        "cut",
+        "Cut.",
+        "Please cut"
+      ],
+      "setup": {
+        "front": "TextEdit",
+        "selection": "invoice",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+x",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+x"
+      },
+      "human": "The selected word is removed and on the clipboard.",
+      "wrong": "Other text changes, or a movie edit starts."
+    },
+    {
+      "id": "undo",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Undo",
+      "variants": [
+        "undo",
+        "Undo.",
+        "Can you undo?"
+      ],
+      "setup": {
+        "state": "A word was just typed in TextEdit.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+z",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+z"
+      },
+      "human": "The last typing in TextEdit is undone.",
+      "wrong": "Something else is undone, or a movie editor opens."
+    },
+    {
+      "id": "redo",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Redo",
+      "variants": [
+        "redo",
+        "Redo.",
+        "Please redo"
+      ],
+      "setup": {
+        "state": "Typing was just undone in TextEdit.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+shift+z",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+shift+z"
+      },
+      "human": "The undone typing comes back.",
+      "wrong": "Something else changes."
+    },
+    {
+      "id": "select-all",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Select all",
+      "variants": [
+        "select all",
+        "Select all.",
+        "Can you select all?"
+      ],
+      "setup": {
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+a",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+a"
+      },
+      "human": "All text in the TextEdit document is selected.",
+      "wrong": "Text is deleted or typed."
+    },
+    {
+      "id": "save-document",
+      "category": "editing",
+      "source": "everyday",
+      "say": "Save this document",
+      "variants": [
+        "save this document",
+        "Save this document.",
+        "Please save this document"
+      ],
+      "setup": {
+        "state": "TextEdit has an unsaved document.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+s",
+          "app": "TextEdit"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+s"
+      },
+      "human": "TextEdit's Save dialog opens (or the document is saved).",
+      "wrong": "A chart, clock or diagram is saved instead, or another app's document is saved."
+    },
+    {
+      "id": "find-on-page",
+      "category": "keys",
+      "source": "everyday",
+      "say": "Find invoice on this page",
+      "variants": [
+        "find invoice on this page",
+        "Find invoice on this page.",
+        "Can you find invoice on this page?"
+      ],
+      "setup": {
+        "state": "Safari shows a page that contains the word invoice.",
+        "front": "Safari",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": [
+          {
+            "kind": "shortcut",
+            "value": "cmd+f",
+            "app": "Safari"
+          },
+          {
+            "kind": "type",
+            "value": "invoice",
+            "app": "Safari"
+          }
+        ]
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+f"
+      },
+      "human": "Safari's find bar opens with \"invoice\" in it and the word is highlighted.",
+      "wrong": "A web search starts, or a Finder search opens."
+    },
+    {
+      "id": "reload-page",
+      "category": "keys",
+      "source": "everyday",
+      "say": "Reload the page",
+      "variants": [
+        "reload the page",
+        "Reload the page.",
+        "Please reload the page"
+      ],
+      "setup": {
+        "front": "Safari",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+r",
+          "app": "Safari"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+r"
+      },
+      "human": "The page in Safari reloads.",
+      "wrong": "The tab closes, or another page opens."
+    },
+    {
+      "id": "go-back",
+      "category": "keys",
+      "source": "everyday",
+      "say": "Go back",
+      "variants": [
+        "go back",
+        "Go back.",
+        "Can you go back?"
+      ],
+      "setup": {
+        "state": "Safari has followed one link.",
+        "front": "Safari",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+[",
+          "app": "Safari"
+        }
+      },
+      "model_expect": [
+        {
+          "action": "shortcut",
+          "value": "cmd+["
+        },
+        {
+          "action": "shortcut",
+          "value": "cmd+left"
+        }
+      ],
+      "human": "Safari goes back to the previous page.",
+      "wrong": "Something else is undone, or a movie edit runs."
+    },
+    {
+      "id": "zoom-in",
+      "category": "keys",
+      "source": "everyday",
+      "say": "Zoom in",
+      "variants": [
+        "zoom in",
+        "Zoom in.",
+        "Please zoom in"
+      ],
+      "setup": {
+        "front": "Safari",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+=",
+          "app": "Safari"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+="
+      },
+      "human": "The page in Safari gets bigger.",
+      "wrong": "A movie zoom edit runs, or the reply bubble changes instead."
+    },
+    {
+      "id": "web-search",
+      "category": "apps",
+      "source": "everyday",
+      "say": "Search the web for weather in Paris",
+      "variants": [
+        "search the web for weather in paris",
+        "Search the web for weather in Paris.",
+        "Can you search the web for weather in Paris?"
+      ],
+      "setup": {
+        "front": "Safari"
+      },
+      "expect": {
+        "front_app": "Safari",
+        "window_text": [
+          "weather in paris"
+        ]
+      },
+      "model_expect": [
+        {
+          "action": "shortcut",
+          "value": "cmd+l"
+        },
+        {
+          "action": "shortcut",
+          "value": "cmd+t"
+        }
+      ],
+      "human": "A browser shows search results for \"weather in Paris\".",
+      "wrong": "It searches for something else, or searches files."
+    },
+    {
+      "id": "whats-on-screen",
+      "category": "screen",
+      "source": "everyday",
+      "say": "What's on my screen?",
+      "variants": [
+        "what's on my screen",
+        "Um, what's on my screen?",
+        "What is on my screen?"
+      ],
+      "setup": {
+        "front": "Safari",
+        "needs": [
+          "screen",
+          "model"
+        ]
+      },
+      "expect": {
+        "reply": "any",
+        "calls": 1
+      },
+      "model_expect": {
+        "action": "done"
+      },
+      "human": "Airglide describes what is on the screen: the app and the page.",
+      "wrong": "It describes something that is not there, or acts on the screen."
+    },
+    {
+      "id": "where-save-button",
+      "category": "screen",
+      "source": "everyday",
+      "say": "Where is the Save button?",
+      "variants": [
+        "where is the save button",
+        "Um, where is the Save button?",
+        "Where's the Save button?"
+      ],
+      "setup": {
+        "state": "TextEdit's Save dialog is open.",
+        "front": "TextEdit",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "front_app": "TextEdit",
+        "points_at": "Save"
+      },
+      "model_expect": {
+        "action": "point",
+        "control": "Save"
+      },
+      "human": "Airglide points at the Save button.",
+      "wrong": "It points somewhere else, or clicks it."
+    },
+    {
+      "id": "capital-of-australia",
+      "category": "answer",
+      "source": "everyday",
+      "say": "What is the capital of Australia?",
+      "variants": [
+        "what is the capital of australia",
+        "Um, what is the capital of Australia?"
+      ],
+      "setup": {
+        "needs": [
+          "model"
+        ]
+      },
+      "expect": {
+        "reply_contains": [
+          "canberra"
+        ],
+        "calls": 1
+      },
+      "model_expect": {
+        "action": "done",
+        "contains": [
+          "canberra"
+        ]
+      },
+      "human": "Airglide answers Canberra.",
+      "wrong": "Another city, or it does something on the desktop."
+    },
+    {
+      "id": "multiply",
+      "category": "answer",
+      "source": "everyday",
+      "say": "What is 84 times 36?",
+      "variants": [
+        "what is 84 times 36",
+        "Um, what is 84 times 36?",
+        "What is eighty four times thirty six?",
+        "84 times 36"
+      ],
+      "setup": {},
+      "expect": {
+        "reply_contains": [
+          "3024"
+        ]
+      },
+      "model_expect": {
+        "action": "done",
+        "contains": [
+          "3024"
+        ]
+      },
+      "human": "Airglide answers 3024.",
+      "wrong": "Another number, or a document."
+    },
+    {
+      "id": "safari-new-tab",
+      "category": "multi-step",
+      "source": "everyday",
+      "say": "Open Safari and open a new tab",
+      "variants": [
+        "open safari and open a new tab",
+        "Open Safari and open a new tab.",
+        "Please open Safari and open a new tab",
+        "Open Safari, and open a new tab.",
+        "open safari and open a newtab"
+      ],
+      "setup": {
+        "front": "Finder",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "front_app": "Safari",
+        "input": {
+          "kind": "shortcut",
+          "value": "cmd+t",
+          "app": "Safari"
+        }
+      },
+      "model_expect": {
+        "action": "shortcut",
+        "value": "cmd+t"
+      },
+      "human": "Safari comes to the front and a new tab opens in it.",
+      "wrong": "A document is written, an error about an app named \"new tab\", or another app opens."
+    },
+    {
+      "id": "calculator-add",
+      "category": "multi-step",
+      "source": "report",
+      "say": "Open Calculator and add 2 and 2",
+      "variants": [
+        "open calculator and add 2 and 2",
+        "Open Calculator and add 2 and 2.",
+        "Can you open Calculator and add 2 and 2?",
+        "Open Calculator, and add 2 and 2.",
+        "open calculator and add two and two"
+      ],
+      "setup": {
+        "front": "Finder",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "front_app": "Calculator",
+        "window_text": [
+          "4"
+        ]
+      },
+      "model_expect": [
+        {
+          "action": "click",
+          "control": "2"
+        },
+        {
+          "action": "type",
+          "value": "2+2="
+        }
+      ],
+      "human": "Calculator comes to the front and shows 4 after 2 + 2 is entered.",
+      "wrong": "A document is written, another app opens, or another sum is entered.",
+      "note": "The longer form of the reported \"open calculator\" failure: a request that names an app and then more can reach the model planner, which wrote a TextEdit document."
+    },
+    {
+      "id": "notes-type-hello",
+      "category": "multi-step",
+      "source": "everyday",
+      "say": "Open Notes and type hello",
+      "variants": [
+        "open notes and type hello",
+        "Open Notes and type hello.",
+        "Please open Notes and type hello",
+        "Open Notes, and type hello."
+      ],
+      "setup": {
+        "front": "Finder",
+        "needs": [
+          "accessibility"
+        ]
+      },
+      "expect": {
+        "front_app": "Notes",
+        "review": true,
+        "input": {
+          "kind": "type",
+          "value": "hello",
+          "app": "Notes"
+        }
+      },
+      "model_expect": null,
+      "human": "Notes comes to the front and \"hello\" is typed into a note after you approve.",
+      "wrong": "TextEdit opens, a document is written, or \"hello\" goes into another app."
+    }
+  ]
+}

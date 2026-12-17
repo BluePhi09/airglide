@@ -77,6 +77,9 @@ final class Session: ObservableObject {
     /// Whether the pointer is over an assistant's panel, or nil when its panel is not on screen.
     /// The app reads the pointer; tests leave it unknown.
     var pointerOver: (Worker) -> Bool? = { _ in nil }
+    /// Sees each step a request takes just before it reaches the desktop. A test answers a step here
+    /// to keep it off the desktop; the app leaves this nil and runs every step.
+    var standIn: ((PlannedStep) -> Action?)?
     private var closeTimes: [UUID: ContinuousClock.Instant] = [:]
     private var closeTasks: [UUID: Task<Void, Never>] = [:]
     /// The assistant that shows the task list, updated in place for each new list.
@@ -481,7 +484,7 @@ final class Session: ObservableObject {
     }
 
     /// True when the words run as a command on their own, checked with the same parsers as runRequest.
-    private func recognizesCommand(_ input: String) -> Bool {
+    func recognizesCommand(_ input: String) -> Bool {
         let text = CommandPhrase.normalized(input)
         let sessionCommands: Set<String> = [
             "stop", "disconnect", "emergency stop", "停止", "取消", "read that aloud", "read it aloud", "read last reply",
@@ -936,7 +939,8 @@ final class Session: ObservableObject {
     }
 
     private func performTool(_ tool: ConversationTool, worker: Worker, display: Desktop, config: Settings) async throws -> Action {
-        try await inputLane.run(workerID: worker.id) {
+        if let done = standIn?(.tool(tool)) { return done }
+        return try await inputLane.run(workerID: worker.id) {
             guard !takeover.explicitHumanControl else { throw UserIssue("You have control.") }
             let targetPID = Workspace(display).front
             let selection = tool.readsSelection ? try FocusedEdit.Selection(pid: targetPID) : nil
@@ -959,6 +963,7 @@ final class Session: ObservableObject {
     }
 
     private func locateControl(_ worker: Worker, display: Desktop) async throws -> Action? {
+        if let done = standIn?(.locate(worker.title)) { return done }
         let state = Workspace(display)
         let target = await NativeControl.resolve(worker.title, display: display, pid: state.front)
         try Task.checkCancellation()
@@ -1183,7 +1188,8 @@ final class Session: ObservableObject {
     }
 
     private func openApp(_ target: AppTarget, worker: Worker, display: Desktop) async throws -> Action {
-        try await inputLane.run(workerID: worker.id) {
+        if let done = standIn?(.open(target)) { return done }
+        return try await inputLane.run(workerID: worker.id) {
             guard !takeover.explicitHumanControl else { throw UserIssue("You have control.") }
             @MainActor func visible(_ pid: pid_t) -> Bool {
                 let state = Workspace(display)
@@ -1213,6 +1219,7 @@ final class Session: ObservableObject {
     }
 
     private func insertText(_ edit: FocusedEdit, worker: Worker, display: Desktop) async throws -> Action {
+        if let done = standIn?(.type(edit)) { return done }
         let state = Workspace(display)
         let selection = try FocusedEdit.Selection(pid: state.front)
         let action = try Action(action: .type, text: edit.text).validated()
@@ -1229,6 +1236,7 @@ final class Session: ObservableObject {
     }
 
     private func clickControl(_ request: NamedClick, worker: Worker, display: Desktop, review: Bool) async throws -> Action {
+        if let done = standIn?(.click(request)) { return done }
         guard AXIsProcessTrusted() else { throw UserIssue("Enable Accessibility in Airglide → Permissions.") }
         let state = Workspace(display)
         if let app = request.app {
@@ -1380,6 +1388,7 @@ final class Session: ObservableObject {
                 continue
             case .blockUnrelatedEdit(let reason), .pause(let reason): throw UserIssue(reason)
             }
+            if let done = standIn?(.action(step)) { return done }
             guard step.needsInput else {
                 if step.action == .point || step.action == .highlight {
                     worker.fly(step, in: display.bounds.size, duration: 5)
@@ -1479,6 +1488,7 @@ final class Session: ObservableObject {
     }
 
     private func execute(_ command: MacCommand, worker: Worker, display: Desktop, confirmNative: Bool) async throws -> String {
+        if let done = standIn?(.command(command)) { return done.message ?? "" }
         worker.progress = command.action.progress
         let point: (Action) -> Void = { [weak worker] action in
             guard !Task.isCancelled else { return }
@@ -1510,6 +1520,7 @@ final class Session: ObservableObject {
                     guard let edit = MovieEdit.parse(prompt, last: studio.state.last) else {
                         throw UserIssue("The current edit changed. Try again.")
                     }
+                    if let done = standIn?(.movie(edit)) { return done.message ?? "" }
                     if case .export = edit {
                         try await confirm(Action(action: .done, message: prompt), worker: worker, required: true)
                     }
@@ -1560,4 +1571,16 @@ final class Session: ObservableObject {
             } catch {}
         }
     }
+}
+
+/// A step a request is about to take, as the session hands it to the desktop.
+enum PlannedStep {
+    case tool(ConversationTool)
+    case type(FocusedEdit)
+    case click(NamedClick)
+    case open(AppTarget)
+    case locate(String)
+    case command(MacCommand)
+    case movie(MovieEdit)
+    case action(Action)
 }

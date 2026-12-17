@@ -393,8 +393,13 @@ struct AppCatalog {
         cacheTime = nil
     }
 
+    /// Installed and running apps that stand in for the ones on this Mac while set, so tests resolve app
+    /// names the same on every Mac. The app leaves this nil.
+    @MainActor static var fixedApps: (installed: [AppEntry], running: [AppEntry])?
+
     @MainActor
     static var live: AppCatalog {
+        if let fixedApps { return AppCatalog.merged(installed: fixedApps.installed, running: fixedApps.running, known: builtInKnown) }
         let now = ContinuousClock().now
         if cacheTime == nil || now - cacheTime! >= cacheTTL {
             cachedInstalled = scanInstalledApps()
@@ -408,7 +413,7 @@ struct AppCatalog {
     /// such as Dock and Siri, whose names end System Settings panes like "Desktop & Dock".
     @MainActor
     static var knownOrRunning: AppCatalog {
-        let running = runningApps().filter { !($0.url?.path.hasPrefix("/System/Library/CoreServices/") ?? false) }
+        let running = (fixedApps?.running ?? runningApps()).filter { !($0.url?.path.hasPrefix("/System/Library/CoreServices/") ?? false) }
         return AppCatalog.merged(installed: [], running: running, known: builtInKnown)
     }
 
