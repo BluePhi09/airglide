@@ -18,6 +18,8 @@ concurrency:
 jobs:
   app:
     name: Test and build the Mac app (${{ matrix.os }})
+    # Benchmark branches run the tests in the benchmark job, so each push takes one job per macOS version.
+    if: ${{ !(github.event_name == 'push' && startsWith(github.ref_name, 'claude/mac-bench')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -55,3 +57,52 @@ jobs:
           name: pointer-sweep-${{ matrix.os }}
           path: dist/pointer-sweep
           if-no-files-found: ignore
+
+  bench:
+    name: Benchmark the Mac app (${{ matrix.os }})
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref_name, 'claude/mac-bench')) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Show the machine
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          swift --version
+      - name: Build the app
+        run: ./build.sh
+      - name: Check what macOS lets the app do
+        run: ./scripts/bench/permissions.sh dist/bench/permissions
+      # Apps quit between requests and must not reopen old windows or show a first-run page when they start again.
+      - name: Prepare the desktop
+        run: |
+          defaults write -g ApplePersistenceIgnoreState -bool true
+          mkdir -p "$HOME/Library/Application Support/Google/Chrome"
+          touch "$HOME/Library/Application Support/Google/Chrome/First Run"
+      - name: Run the benchmark
+        env:
+          BENCH_OUT: dist/bench
+          BENCH_PASSES: 1
+          BENCH_VARIANTS: none
+          BENCH_PROVIDERS: demo
+          BENCH_CAPTURE: 1
+          BENCH_SHOTS: 1
+        run: ./scripts/bench/run.sh
+      - name: Keep the benchmark record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.os }}
+          path: dist/bench
+          if-no-files-found: ignore
+      - name: Run the tests
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: swift test

@@ -1,0 +1,149 @@
+{
+  "note": "Written by hand, not produced by a model: the best reply a model could give at each call under the instruction the app sends, so the app's handling of a correct reply, its review and its desktop input can be timed end to end. chat replies use the action list of the OpenAI compatible planner, which has no shortcuts; tools replies use the Mac tools command list. A control_label is turned into the number or center of that control in the list sent with the call.",
+  "replies": {
+    "close-chrome-tab": {
+      "chat": [{"action": "click", "control_label": "Close"}, {"action": "done", "message": "Closed the tab."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot close a browser tab. Press Command-W in Chrome."}]
+    },
+    "open-new-tab": {
+      "chat": [{"action": "click", "control_label": "New Tab"}, {"action": "done", "message": "Opened a new tab."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot open a browser tab. Press Command-T in Chrome."}]
+    },
+    "next-tab": {
+      "chat": [{"action": "done", "message": "Press Control-Tab to switch to the next tab."}],
+      "tools": [{"action": "answer", "text": "Press Control-Tab to switch to the next tab."}]
+    },
+    "move-mouse": {
+      "chat": [{"action": "point", "x": 0.0, "y": 0.0, "message": "The top left corner."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot move the pointer."}]
+    },
+    "format-see": {
+      "chat": [{"action": "done", "message": "Which format do you mean?"}],
+      "tools": [{"action": "answer", "text": "Which format do you mean?"}]
+    },
+    "close-tab": {
+      "chat": [{"action": "click", "control_label": "Close Tab"}, {"action": "done", "message": "Closed the tab."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot close a browser tab. Press Command-W in Safari."}]
+    },
+    "close-window": {
+      "chat": [{"action": "click", "control_label": "close button"}, {"action": "done", "message": "Closed the window."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot close a window. Press Command-W."}]
+    },
+    "new-window": {
+      "chat": [{"action": "done", "message": "Press Command-N for a new Finder window."}],
+      "tools": [{"action": "answer", "text": "Press Command-N for a new Finder window."}]
+    },
+    "scroll-down": {
+      "chat": [{"action": "scroll", "x": 0.5, "y": 0.55, "pixels": -600}, {"action": "done", "message": "Scrolled down."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot scroll a page."}]
+    },
+    "scroll-up": {
+      "chat": [{"action": "scroll", "x": 0.5, "y": 0.55, "pixels": 600}, {"action": "done", "message": "Scrolled up."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot scroll a page."}]
+    },
+    "press-return": {
+      "chat": [{"action": "key", "text": "return"}, {"action": "done", "message": "Pressed Return."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot press keys."}]
+    },
+    "press-escape": {
+      "chat": [{"action": "key", "text": "escape"}, {"action": "done", "message": "Pressed Escape."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot press keys."}]
+    },
+    "quit-safari": {
+      "chat": [{"action": "done", "message": "Press Command-Q in Safari to quit it."}],
+      "tools": [{"action": "answer", "text": "Press Command-Q in Safari to quit it."}]
+    },
+    "copy": {
+      "chat": [{"action": "done", "message": "Press Command-C to copy the selection."}],
+      "tools": [{"action": "answer", "text": "Press Command-C to copy the selection."}]
+    },
+    "paste": {
+      "chat": [{"action": "done", "message": "Press Command-V to paste."}],
+      "tools": [{"action": "answer", "text": "Press Command-V to paste."}]
+    },
+    "cut": {
+      "chat": [{"action": "done", "message": "Press Command-X to cut the selection."}],
+      "tools": [{"action": "answer", "text": "Press Command-X to cut the selection."}]
+    },
+    "undo": {
+      "chat": [{"action": "done", "message": "Press Command-Z to undo."}],
+      "tools": [{"action": "answer", "text": "Press Command-Z to undo."}]
+    },
+    "redo": {
+      "chat": [{"action": "done", "message": "Press Shift-Command-Z to redo."}],
+      "tools": [{"action": "answer", "text": "Press Shift-Command-Z to redo."}]
+    },
+    "select-all": {
+      "chat": [{"action": "done", "message": "Press Command-A to select all."}],
+      "tools": [{"action": "answer", "text": "Press Command-A to select all."}]
+    },
+    "save-document": {
+      "chat": [{"action": "done", "message": "Press Command-S to save the document."}],
+      "tools": [{"action": "answer", "text": "Press Command-S to save the document."}]
+    },
+    "find-on-page": {
+      "chat": [{"action": "done", "message": "Press Command-F and type invoice."}],
+      "tools": [{"action": "answer", "text": "Press Command-F in Safari and type invoice."}]
+    },
+    "reload-page": {
+      "chat": [{"action": "click", "control_label": "Reload"}, {"action": "done", "message": "Reloaded the page."}],
+      "tools": [{"action": "answer", "text": "Press Command-R in Safari to reload the page."}]
+    },
+    "go-back": {
+      "chat": [{"action": "click", "control_label": "Back"}, {"action": "done", "message": "Went back."}],
+      "tools": [{"action": "answer", "text": "Press Command-[ in Safari to go back."}]
+    },
+    "zoom-in": {
+      "chat": [{"action": "done", "message": "Press Command-Plus to zoom in."}],
+      "tools": [{"action": "answer", "text": "Press Command-Plus in Safari to zoom in."}]
+    },
+    "web-search": {
+      "chat": [{"action": "click", "control_label": "Address"}, {"action": "type", "text": "weather in Paris"},
+               {"action": "key", "text": "return"}, {"action": "done", "message": "Searched for weather in Paris."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot search the web."}]
+    },
+    "whats-on-screen": {
+      "chat": [{"action": "done", "message": "Safari is in front."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot see the screen."}]
+    },
+    "where-save-button": {
+      "chat": [{"action": "point", "control_label": "Save", "message": "Here is the Save button."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot see the screen."}]
+    },
+    "capital-of-australia": {
+      "chat": [{"action": "done", "message": "The capital of Australia is Canberra."}],
+      "tools": [{"action": "answer", "text": "The capital of Australia is Canberra."}]
+    },
+    "multiply": {
+      "chat": [{"action": "done", "message": "84 times 36 is 3024."}],
+      "tools": [{"action": "answer", "text": "84 times 36 is 3024."}]
+    },
+    "safari-new-tab": {
+      "chat": [{"action": "click", "control_label": "New Tab"}, {"action": "done", "message": "Opened a new tab."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot open a browser tab. Press Command-T in Safari."}]
+    },
+    "calculator-add": {
+      "chat": [{"action": "click", "control_label": "2"}, {"action": "click", "control_label": "Add"},
+               {"action": "click", "control_label": "2"}, {"action": "click", "control_label": "Equals"},
+               {"action": "done", "message": "2 + 2 = 4"}],
+      "tools": [{"action": "calculate", "text": "2+2"}]
+    },
+    "calculator-press-789": {
+      "chat": [{"action": "click", "control_label": "7"}, {"action": "click", "control_label": "8"},
+               {"action": "click", "control_label": "9"}, {"action": "done", "message": "Pressed 7, 8 and 9."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot press Calculator keys one by one."}]
+    },
+    "press-eight": {
+      "chat": [{"action": "click", "control_label": "8"}, {"action": "done", "message": "Pressed 8."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot press Calculator keys one by one."}]
+    },
+    "spoken-bar-chart": {
+      "chat": [{"action": "done", "message": "A bar chart of 4, 8, 15, 16 and 23."}],
+      "tools": [{"action": "bar", "title": "Chart", "labels": ["1", "2", "3", "4", "5"], "values": [4, 8, 15, 16, 23]}]
+    },
+    "notes-type-hello": {
+      "chat": [{"action": "type", "text": "hello"}, {"action": "done", "message": "Typed hello."}],
+      "tools": [{"action": "answer", "text": "Mac tools cannot type into Notes."}]
+    }
+  }
+}
