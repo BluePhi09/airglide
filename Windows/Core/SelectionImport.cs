@@ -52,7 +52,7 @@ sealed partial class SelectionImport
         if (this == Recipe)
         {
             tools.ConfigureRecipe("Selected recipe", text);
-            return "Loaded the selection. Ask to extract the ingredients.";
+            return Wording.RecipeRead;
         }
         if (this == Chart) return await chart(ChartText.Table(text));
         if (this == Contacts)
@@ -96,7 +96,10 @@ sealed partial class SelectionImport
                     ? new AnalyticsRow(NewID(), row[0], row[1], impressions, row[3])
                     : throw new UserIssue("Use YYYY-MM-DD, title, impressions and HTTPS link separated by tabs.")).ToArray());
         }
-        return $"Loaded {rows.Length} local rows for this task.";
+        return this == Contacts ? Wording.RowsRead(rows.Length, "contact", "contacts")
+            : this == Calendar ? Wording.RowsRead(rows.Length, "event", "events")
+            : this == Inbox ? Wording.RowsRead(rows.Length, "email", "emails")
+            : Wording.RowsRead(rows.Length, "row", "rows");
     }
 
     static string NewID() => Guid.NewGuid().ToString().ToUpperInvariant();

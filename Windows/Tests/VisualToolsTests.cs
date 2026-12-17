@@ -326,8 +326,7 @@ public sealed class VisualToolsTests : IDisposable
         var tools = MakeTools(recorder: recorder);
 
         string result = await tools.Perform("record a 3-second video of the animation for Kate", display);
-        Assert.Contains("3.12s", result);
-        Assert.Contains("Kate", result);
+        Assert.Equal("Recorded 3.1 seconds of the screen and saved a draft email to Kate", result);
 
         var clip = tools.LastClip!;
         Assert.True(clip.IsNewFile);

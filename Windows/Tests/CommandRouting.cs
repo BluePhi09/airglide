@@ -147,7 +147,7 @@ public class CommandRouting
         var first = session.Current;
         session.Submit("add to diagram: Network under Speed", true);
         await first.Finished();
-        Assert.True(session.Reply?.Text.Contains("Updated live diagram") == true, session.Status);
+        Assert.True(session.Reply?.Text == "Added Network under Speed", session.Status);
         session.Submit("Meanwhile, can you hear me?");
         Assert.NotSame(first, session.Current);
         Assert.Empty(session.Current.Visual.Diagram.Nodes);

@@ -87,14 +87,14 @@ public class MovieEditTests
     public void StateReportsEditsAndFilters()
     {
         var state = new Movie().Apply(Edit.Seek(2.5), 10, out string seek);
-        Assert.Equal("Playhead at 2.5 seconds", seek);
+        Assert.Equal("Moved the playhead to 2.5 seconds", seek);
         state = state.Apply(Edit.Cut, 10, out string cut);
-        Assert.Equal("Trimmed to 7.5 seconds", cut);
+        Assert.Equal("Trimmed the clip to 7.5 seconds", cut);
         Assert.Throws<UserIssue>(() => state.Apply(Edit.Cut, 10));
         state = state.Apply(Edit.Adjust(Adjustment.Zoom, 15, true), 10, out string zoom);
-        Assert.Equal("Zoom  115%", zoom);
+        Assert.Equal("Set zoom to 115%", zoom);
         state = state.Apply(Edit.Adjust(Adjustment.Exposure, 1, false), 10, out string exposure);
-        Assert.Equal("Exposure  1 EV", exposure);
+        Assert.Equal("Set exposure to 1 EV", exposure);
         Assert.Equal("scale=ceil(iw*1.15/2)*2:ceil(ih*1.15/2)*2,crop=round(iw/1.15/2)*2:round(ih/1.15/2)*2,eq=saturation=1,exposure=exposure=1",
             state.Filter);
         var issue = Assert.Throws<UserIssue>(() => state.Apply(Edit.Adjust(Adjustment.Volume, 20, false), 10));

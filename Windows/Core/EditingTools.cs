@@ -86,7 +86,7 @@ sealed class EditingTools
                     token.ThrowIfCancellationRequested();
                     outputs.Add(await Studio.Perform(edit, display, null, token));
                 }
-                return string.Join(" · ", outputs);
+                return Wording.Joined(outputs);
             }
 
             case Intent.ShaderOpen:
@@ -126,7 +126,8 @@ sealed class EditingTools
                 Vector.NewDocument();
                 Vector.MakeSquare(square.Side);
                 var info = Vector.InspectClock();
-                return $"Created square document {Whole(info.Width)}x{Whole(info.Height)} pt at {Movie.Num(info.ZoomPercent)}% · {info.DisplayTitle}";
+                Timings.Detail($"{Whole(info.Width)}x{Whole(info.Height)} pt at {Movie.Num(info.ZoomPercent)}%", info.DisplayTitle);
+                return Wording.SquareDocument;
             }
 
             case Intent.VectorDrawClock:
@@ -134,21 +135,20 @@ sealed class EditingTools
                 ActiveDomain = EditingDomain.Vector;
                 Vector.DrawAnalogClock();
                 var info = Vector.InspectClock();
-                return $"Drew editable clock ({info.IndividualObjectCount} objects, {info.NumeralCount} numerals) · {info.DisplayTitle}";
+                Timings.Detail($"{info.IndividualObjectCount} objects, {info.NumeralCount} numerals", info.DisplayTitle);
+                return Wording.ClockDrawn;
             }
 
             case Intent.VectorSetTime time:
             {
                 ActiveDomain = EditingDomain.Vector;
-                if (time.Hour is int hour && time.Minute is int minute) Vector.SetClockTime(hour, minute, time.Second ?? 0);
-                else
-                {
-                    var now = DateTime.Now;
-                    Vector.SetClockTime(now.Hour, now.Minute, now.Second);
-                }
+                var now = DateTime.Now;
+                var (hour, minute, second) = time.Hour is int h && time.Minute is int m ? (h, m, time.Second ?? 0) : (now.Hour, now.Minute, now.Second);
+                Vector.SetClockTime(hour, minute, second);
                 var info = Vector.InspectClock();
-                return $"Set clock hands (hour {One(info.HourAngleDegrees ?? 0)}°, minute {One(info.MinuteAngleDegrees ?? 0)}°, " +
-                    $"second {One(info.SecondAngleDegrees ?? 0)}°) · {info.DisplayTitle}";
+                Timings.Detail($"hour {One(info.HourAngleDegrees ?? 0)}°, minute {One(info.MinuteAngleDegrees ?? 0)}°, " +
+                    $"second {One(info.SecondAngleDegrees ?? 0)}°", info.DisplayTitle);
+                return Wording.ClockSet(hour, minute, second);
             }
 
             case Intent.VectorAddFineTicks:
@@ -156,7 +156,8 @@ sealed class EditingTools
                 ActiveDomain = EditingDomain.Vector;
                 Vector.AddFineTicks();
                 var info = Vector.InspectClock();
-                return $"Added {info.FineTickCount} fine ticks ({info.IndividualObjectCount} objects) · {info.DisplayTitle}";
+                Timings.Detail($"{info.FineTickCount} fine ticks, {info.IndividualObjectCount} objects", info.DisplayTitle);
+                return Wording.ClockTicks;
             }
 
             case Intent.VectorMoveSecondsHand move:
@@ -165,7 +166,8 @@ sealed class EditingTools
                 var records = await Vector.MoveSecondsHand(move.Steps, SecondsHandStepInterval, null, token);
                 var info = Vector.InspectClock();
                 double finalAngle = records.LastOrDefault()?.AngleDegrees ?? info.SecondAngleDegrees ?? 0;
-                return $"Moved seconds hand {records.Count} steps to {One(finalAngle)}° · {info.DisplayTitle} (unsaved)";
+                Timings.Detail($"{records.Count} steps to {One(finalAngle)}°, unsaved", info.DisplayTitle);
+                return Wording.SecondsHandMoved(records.Count);
             }
 
             case Intent.VectorSave save:
@@ -173,8 +175,9 @@ sealed class EditingTools
                 ActiveDomain = EditingDomain.Vector;
                 string url = Vector.Save(ResolveOutputDirectory(), save.Name);
                 var reopened = VectorDocument.ReopenAndVerify(url);
-                return $"Saved {Path.GetFileName(url)} ({Whole(reopened.Width)}x{Whole(reopened.Height)} pt, " +
-                    $"{reopened.ObjectIDs.Count} objects, {reopened.NumeralCount} numerals)";
+                Timings.Detail($"{Whole(reopened.Width)}x{Whole(reopened.Height)} pt, {reopened.ObjectIDs.Count} objects, {reopened.NumeralCount} numerals",
+                    Path.GetFileName(url));
+                return Wording.ClockSaved(Path.GetFileNameWithoutExtension(url));
             }
 
             case Intent.VectorVerify:
@@ -183,11 +186,12 @@ sealed class EditingTools
                 if (Vector.SavedURL is not string url)
                 {
                     var info = Vector.InspectClock();
-                    return $"Document {info.DisplayTitle} has unsaved changes ({info.IndividualObjectCount} objects)";
+                    Timings.Detail($"{info.IndividualObjectCount} objects", info.DisplayTitle);
+                    return Wording.ClockUnsaved;
                 }
                 var reopened = VectorDocument.ReopenAndVerify(url);
-                string dirtyNote = Vector.IsModified ? "local document has newer unsaved edits" : "matches saved file";
-                return $"Reopened {Path.GetFileName(url)} ({reopened.ObjectIDs.Count} objects, {reopened.NumeralCount} numerals) · {dirtyNote}";
+                Timings.Detail($"{reopened.ObjectIDs.Count} objects, {reopened.NumeralCount} numerals", Path.GetFileName(url));
+                return Wording.ClockReopened(Path.GetFileName(url), Vector.IsModified);
             }
 
             case Intent.ShortcutCreateRSS create:
@@ -293,7 +297,8 @@ sealed class EditingTools
                         return $"Undid shader edit · {Shader.Verify().Summary}";
                     case EditingDomain.Vector:
                         Vector.Undo();
-                        return $"Undid vector edit · {Vector.DisplayTitle}";
+                        Timings.Detail("vector edit undone", Vector.DisplayTitle);
+                        return Wording.ClockUndone;
                     case EditingDomain.Photo:
                         if (Photo is not PhotoDocument photo) throw new UserIssue("Nothing to undo.");
                         photo.Undo();

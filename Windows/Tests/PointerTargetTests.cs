@@ -201,7 +201,7 @@ public class PointerTargetTests
         }
         desktop.Front = "Notepad";
         await Say(session, desktop, "Type hello world.");
-        Assert.Equal("Edited Notepad", session.Reply?.Text);
+        Assert.Equal("Typed “hello world.” in Notepad", session.Reply?.Text);
         hand.Pointer = new CGPoint(900, 100);
         await Say(session, desktop, "Select all.");
         Assert.Null(session.Current.Error);

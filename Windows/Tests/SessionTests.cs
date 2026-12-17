@@ -314,7 +314,7 @@ public class SessionTests
         var expected = new (string prompt, string reply)[]
         {
             ("open notepad on the other screen", "side 2 open notepad"), ("open notepad", "open Notepad"),
-            ("click File", "Pressed File · Notes changed"),
+            ("click File", "Pressed File in Notes"),
             ("calculate 2+2", "direct calculate 2+2"), ("where is File", "Located File")
         };
         foreach (var (prompt, reply) in expected)

@@ -117,7 +117,7 @@ public class PromptCountTests
         counter.Asked.Clear();
         string reply = await counter.Say("Draft the chart for ana@example.com");
         Report(counter);
-        Assert.StartsWith("Saved unsent chart draft for ana@example.com", reply);
+        Assert.Equal("Saved a draft email to ana@example.com with the chart", reply);
         // The draft is an unsent file in Airglide's own folder.
         Assert.Empty(counter.Asked);
     });

@@ -1050,7 +1050,7 @@ sealed class Session
         {
             if (hearingCheck && !secondary)
             {
-                string answer = spoken ? "Yes, I can hear you" : "I can read your message";
+                string answer = spoken ? Wording.HearYou : Wording.ReadYou;
                 Status = answer;
                 if (spoken) narration.SpeakReply(answer, busy.Id);
                 return;
@@ -1114,7 +1114,7 @@ sealed class Session
         worker.Editing = movieMode;
         if (hearingCheck && !secondary)
         {
-            Finish(worker, new("done", spoken ? "Yes, I can hear you" : "I can read your message"), null);
+            Finish(worker, new("done", spoken ? Wording.HearYou : Wording.ReadYou), null);
             TaskEnded(worker);
             return;
         }
@@ -1515,7 +1515,7 @@ sealed class Session
         await Sleep(550, token);
         worker.Fly(new("highlight", "Start menu", .005, .948, .052, .05), Desktop.Size);
         await Sleep(3200, token);
-        return new("Ready when you are");
+        return new(Wording.Ready);
     }
 
     Task<Step> PerformTool(ConversationTool tool, Worker worker, Desktop display, Profile? config, StepOrigin origin,
@@ -1655,7 +1655,8 @@ sealed class Session
             Timing?.Action(worker.Id, "edit");
             try { await selection.Insert(edit.Text, state.Front, token); }
             finally { inputLane.DidChangeDesktop(); }
-            return new Step("done", $"Edited {state.FrontName}");
+            Timings.Detail($"{edit.Text.Length} characters, selection {selection.Range.Length}");
+            return new Step("done", Wording.Typed(edit.Text, state.FrontName));
         }, token);
     }
 
@@ -1729,9 +1730,14 @@ sealed class Session
                 {
                     await Sleep(110, token);
                     var after = await Desktop.Observe(control, Desktop.Read(display), token);
-                    if (!Equals(before, after)) return new Step("done", $"Pressed {control.Name} · {state.FrontName} changed");
+                    if (!Equals(before, after))
+                    {
+                        Timings.Detail($"{control.Role} changed after {i + 1} of 6 looks");
+                        return new Step("done", Wording.Pressed(control.Name, state.FrontName));
+                    }
                 }
-                return new Step("done", $"Pressed {control.Name} once. Check {state.FrontName} for the result.");
+                Timings.Detail($"{control.Role} unchanged after 6 looks");
+                return new Step("done", Wording.PressedUnchanged(control.Name, state.FrontName));
             }
             finally { inputLane.DidChangeDesktop(); }
         }, token);

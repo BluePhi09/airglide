@@ -201,8 +201,10 @@ public class EditingHostsTests : IDisposable
         Assert.Contains("3x2 grid (6/6 forms)", await tools.Perform("Make the shader a 3 by 2 grid", default));
         Assert.True(tools.CanContinue("Actually, go back."));
         Assert.StartsWith("Undid shader edit · Shader 1x1 grid", await tools.Perform("Actually, go back.", default));
-        Assert.Equal("Document Untitled.svg has unsaved changes (0 objects)", await tools.Perform("Verify clock", default));
-        Assert.StartsWith("Set clock hands (hour 334.0°, minute 48.0°, second 0.0°) · ", await tools.Perform("Set clock to 11:08", default));
+        Assert.Equal("The clock is not saved yet", await tools.Perform("Verify clock", default));
+        Assert.Equal("Set the clock to 11:08", await tools.Perform("Set clock to 11:08", default));
+        Assert.Equal((334.0, 48.0, 0.0), (tools.Vector.InspectClock().HourAngleDegrees, tools.Vector.InspectClock().MinuteAngleDegrees,
+            tools.Vector.InspectClock().SecondAngleDegrees));
         Assert.Equal("No installed shortcuts found.",
             await new EditingTools(folder, new WindowsShortcutsAdapter(Path.Combine(folder, "None"))).Perform("List shortcuts", default));
         await Assert.ThrowsAsync<UserIssue>(() => tools.Perform("Save the photo", default));

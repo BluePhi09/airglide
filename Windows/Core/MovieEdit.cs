@@ -325,13 +325,13 @@ sealed record Movie(double Position = 0, double Start = 0, double Zoom = 100, do
         if (edit.Name == "seek")
         {
             if (!(edit.Amount >= Start && edit.Amount < duration)) throw new UserIssue("Outside this clip.");
-            message = $"Playhead at {Num(edit.Amount)} seconds";
+            message = Wording.Playhead(edit.Amount);
             return this with { Position = edit.Amount };
         }
         if (edit.Name == "cut")
         {
             if (!(Position > Start)) throw new UserIssue("Move the playhead forward first.");
-            message = $"Trimmed to {(duration - Position).ToString("0.0", CultureInfo.InvariantCulture)} seconds";
+            message = Wording.Trimmed(duration - Position);
             return this with { Start = Position };
         }
         if (edit.IsAdjustment)
@@ -341,7 +341,7 @@ sealed record Movie(double Position = 0, double Start = 0, double Zoom = 100, do
             var range = Adjustments.Range(key);
             if (!(value >= range.LowerBound && value <= range.UpperBound))
                 throw new UserIssue($"Use {Num(range.LowerBound)} to {Num(range.UpperBound)} for {Adjustments.RawValue(key)}.");
-            message = $"{Adjustments.Capitalized(key)}  {Num(value)}{Adjustments.Unit(key)}";
+            message = Wording.Adjusted(Adjustments.RawValue(key), Num(value) + Adjustments.Unit(key));
             return With(key, value) with { Last = key };
         }
         throw new UserIssue("Choose a timeline or color adjustment.");
