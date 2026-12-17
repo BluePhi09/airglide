@@ -61,8 +61,7 @@ private final class FakeWatch: IndexWatching {
     func stop() { stops += 1 }
 }
 
-/// What the index asks of the session, set by each test.
-@MainActor
+/// What the index asks of the session, set by each test on the main actor.
 private final class Surroundings {
     var on = true
     var attentive = true
