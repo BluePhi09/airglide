@@ -1434,11 +1434,12 @@ func runKeysLand() {
 
 // MARK: - Processor time while nothing happens
 
-/// The app left alone once it has settled, with the pointer still: with the microphone off, with listening switched
-/// on (on a runner without a microphone, as far as the app gets without one), and with the bar hidden from Airglide's
-/// menu bar menu. Each window prints the processor time `ps` gives at both ends, the idle report lines the app wrote
-/// meanwhile, then the busiest part of a five second `sample` of the app taken right after. It prints numbers and
-/// fails nothing: a shared runner is too noisy for a threshold.
+/// The app left alone once it has settled, with the pointer still: with the microphone off, then with listening
+/// switched on (on a runner without a microphone, as far as the app gets without one). Each window prints the
+/// processor time `ps` gives at both ends, the idle report lines the app wrote meanwhile, then the busiest part of a
+/// five second `sample` of the app taken right after. It prints numbers and fails nothing: a shared runner is too noisy
+/// for a threshold. On a runner the display may not drive SwiftUI's animation frames at all, which the idle report's
+/// count of the mark's frames shows.
 func runIdleCPU() {
     let rest = CGPoint(x: frame.width * 0.25, y: frame.height * 0.55)
     move(to: rest)
@@ -1454,12 +1455,6 @@ func runIdleCPU() {
     print("sweep: idle: listening switched on; Airglide shows \(shownTexts(of: application).joined(separator: " "))")
     Thread.sleep(forTimeInterval: 8)
     idleWindow("listening without a microphone")
-
-    if hideFromMenuBar() {
-        move(to: rest)
-        Thread.sleep(forTimeInterval: 5)
-        idleWindow("bar hidden")
-    }
 }
 
 /// Leaves the app alone for `seconds` and prints the processor time it used, from `ps` at both ends, then the idle
@@ -1552,27 +1547,8 @@ func sampleApp(_ name: String) {
     }
     if let start = lines.firstIndex(where: { $0.hasPrefix("Sort by top of stack") }) {
         for line in lines[start..<min(lines.count, start + 16)] {
+            if line.trimmingCharacters(in: .whitespaces).isEmpty { break }
             print("    sample: \(line.prefix(220))")
         }
     }
-}
-
-/// Chooses "Show or Hide Airglide", the first item of Airglide's menu bar menu, with a click and the keyboard as a
-/// person would. True when the bar is hidden afterwards.
-func hideFromMenuBar() -> Bool {
-    guard let bar = axElement(axValue(application, "AXExtrasMenuBar")), let item = axChildren(bar).first,
-          let box = axFrame(item), box.width > 0 else {
-        print("sweep: idle: Airglide's menu bar item could not be found, so there is no window with the bar hidden")
-        return false
-    }
-    click(CGPoint(x: box.midX, y: box.midY))
-    usleep(700_000)
-    key(125)  // Down arrow: the menu's first item.
-    usleep(200_000)
-    key(36)
-    usleep(1_200_000)
-    let hidden = panels().isEmpty
-    print("sweep: idle: chose the first item of Airglide's menu bar menu; the bar is \(hidden ? "hidden" : "still on screen")")
-    if !hidden { key(53) }
-    return hidden
 }
