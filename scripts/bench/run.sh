@@ -28,6 +28,7 @@
 #   BENCH_SPEECH_PASSES passes in speech (default 2)
 #   BENCH_TIMEOUT      seconds one request may take (default 20)
 #   BENCH_ONLY         comma-separated request ids
+#   BENCH_WITHOUT      comma-separated apps this Mac cannot run; entries that set them up are skipped
 #   BENCH_SHOTS        1 to keep a screenshot after each request of the first pass (local files only)
 #   BENCH_PORT         port of the stand-in model (default 8765)
 set -uo pipefail
@@ -59,6 +60,7 @@ common=(--bench "$list" --bench-timeout "$timeout" --bench-states "$PWD/scripts/
         --bench-endpoint "http://127.0.0.1:$port/v1/chat/completions")
 [ "${BENCH_SHOTS:-0}" = 1 ] && common+=(--bench-shots)
 [ -n "${BENCH_ONLY:-}" ] && common+=(--bench-only "$BENCH_ONLY")
+[ -n "${BENCH_WITHOUT:-}" ] && common+=(--bench-without "$BENCH_WITHOUT")
 
 # Runs one configuration: its name, then the app options. The app writes one line per request; when it stops
 # answering it records the request it was on and quits, and the run goes on from the next request.

@@ -137,6 +137,8 @@ struct BenchOptions {
     var ignoreNeeds = false
     /// The first item to run, counted from 0, to go on after an earlier run of the same list stopped.
     var start = 0
+    /// Apps this machine cannot run; entries that set them up are skipped.
+    var without: Set<String> = []
     /// Steps that put the desktop in the state an entry describes in words, keyed by those words.
     var states: URL?
 
@@ -168,6 +170,7 @@ struct BenchOptions {
         shots = arguments.contains("--bench-shots")
         ignoreNeeds = arguments.contains("--bench-ignore-needs")
         start = max(0, Int(value("--bench-start") ?? "") ?? 0)
+        without = Set((value("--bench-without") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         states = value("--bench-states").map { URL(fileURLWithPath: $0) }
     }
 
@@ -399,11 +402,13 @@ final class BenchWatcher: NSObject {
     private(set) var lastChange = ContinuousClock.now
     private var watching: Set<AnyCancellable> = []
     private var watchedWorkers: Set<ObjectIdentifier> = []
+    private let initialWorkers: Set<ObjectIdentifier>
     private var knownWindows: Set<ObjectIdentifier>
     private let session: Session
 
     init(session: Session) {
         self.session = session
+        initialWorkers = Set(session.workers.map { ObjectIdentifier($0) })
         knownWindows = Set(NSApp.windows.filter(\.isVisible).map { ObjectIdentifier($0) })
         super.init()
         session.$status.dropFirst().sink { [weak self] status in
@@ -437,12 +442,14 @@ final class BenchWatcher: NSObject {
     func check() {
         for worker in session.workers where !watchedWorkers.contains(ObjectIdentifier(worker)) {
             watchedWorkers.insert(ObjectIdentifier(worker))
-            worker.$result.dropFirst().sink { [weak self] reply in
+            // An assistant that opened for this request may already hold its reply.
+            let skip = initialWorkers.contains(ObjectIdentifier(worker)) ? 1 : 0
+            worker.$result.dropFirst(skip).sink { [weak self] reply in
                 guard let self, let reply else { return }
                 replies.append((.now, reply.text))
                 lastChange = .now
             }.store(in: &watching)
-            worker.$error.dropFirst().sink { [weak self] error in
+            worker.$error.dropFirst(skip).sink { [weak self] error in
                 guard let self, let error else { return }
                 errors.append((.now, error))
                 lastChange = .now
@@ -636,7 +643,9 @@ final class BenchRunner {
                                  mode: options.speech ? "speech" : "text", pass: item.pass, variant: item.variant,
                                  category: item.entry.category)
         let setup = item.entry.setup
-        if !options.ignoreNeeds, let missing = setup?.needs.first(where: { !has($0) }) {
+        if let app = ([setup?.front].compactMap { $0 } + (setup?.open ?? [])).first(where: options.without.contains) {
+            record.skipped = "\(app) is left out on this machine"
+        } else if !options.ignoreNeeds, let missing = setup?.needs.first(where: { !has($0) }) {
             record.skipped = "needs \(missing)"
         } else if let after = setup?.after, skippedAfter.contains(after) {
             record.skipped = "follows \(after), which was skipped"

@@ -110,6 +110,8 @@ jobs:
           BENCH_OUT: dist/bench
           BENCH_CONFIGS: capture
           BENCH_TIMEOUT: 12
+          # Starting Google Chrome from the app hangs app launching for the rest of the job on these runners.
+          BENCH_WITHOUT: Google Chrome
           BENCH_SHOTS: 1
         run: ./scripts/bench/run.sh
       - name: Keep the recorded requests
@@ -133,6 +135,7 @@ jobs:
           BENCH_MODEL_PASSES: 2
           BENCH_SPEECH_PASSES: 2
           BENCH_TIMEOUT: 15
+          BENCH_WITHOUT: Google Chrome
         run: ./scripts/bench/run.sh
       - name: Keep the benchmark record
         if: always()
