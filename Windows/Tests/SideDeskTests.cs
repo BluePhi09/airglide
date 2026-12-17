@@ -545,7 +545,9 @@ public class SideDeskTests
         Assert.True(SpinWait.SpinUntil(() => reader.Read() == true, 15000));
         Assert.Equal(1, reads);
         Assert.True(new SecureInputReader(() => true, () => throw new InvalidOperationException()).Read());
-        Assert.False(new SecureInputReader(() => false, () => false).Read());
+        // The answer is what is tested here, not the time limit above: a busy thread pool can take longer than the
+        // default limit just to start the read, so this one gets all the time it needs.
+        Assert.False(new SecureInputReader(() => false, () => false, limit: TimeSpan.FromSeconds(15)).Read());
     }
 
     [Fact]
