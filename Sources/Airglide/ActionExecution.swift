@@ -1017,9 +1017,11 @@ struct LiveDesktopDriver: DesktopDriver {
         let filter = try await Self.filter(displayID: displayID, expectedBounds: expectedBounds)
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter,
                                                                configuration: Self.configuration(for: expectedBounds))
+        let encodeStarted = ContinuousClock.now
         guard let data = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else {
             throw UserIssue("Unable to encode screen.")
         }
+        Timings.encoded(since: encodeStarted)
         return (data, Self.thumbnail(of: image))
     }
 

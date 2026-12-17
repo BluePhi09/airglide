@@ -76,6 +76,8 @@ struct NativeControl: @unchecked Sendable {
         let windowFrame: CGRect
         let windowTitle: String?
         let outerPageFrame: CGRect?
+        /// How many elements the read looked at.
+        var visited = 0
     }
 
     private struct QueueEntry {
@@ -117,7 +119,7 @@ struct NativeControl: @unchecked Sendable {
         } onCancel: {
             search.cancel()
         }
-        Timings.scanned(outcome.controls.count, since: scanStarted)
+        Timings.scanned(outcome.controls.count, elements: outcome.visited, since: scanStarted)
         guard !Task.isCancelled, await isFront(pid) else { return [] }
 
         if let ordinalQuery {
@@ -190,6 +192,7 @@ struct NativeControl: @unchecked Sendable {
         }
 
         let calculator = bundleID == "com.apple.calculator"
+        let scanStarted = ContinuousClock.now
         let search = Task.detached(priority: .userInitiated) {
             discoverFull(
                 pid: targetPID,
@@ -204,6 +207,7 @@ struct NativeControl: @unchecked Sendable {
         } onCancel: {
             search.cancel()
         }
+        Timings.scanned(outcome.controls.count, elements: outcome.visited, since: scanStarted)
 
         let nodes = outcome.controls.enumerated().map { idx, control in
             control.toControlNode(
@@ -417,10 +421,17 @@ struct NativeControl: @unchecked Sendable {
         ]
         var index = 0
         var results: [NativeControl] = []
+        /// The read as it stands, with these controls and the regions given.
+        func finished(_ controls: [NativeControl], regions: [NestedMediaRegion]) -> DiscoveryResult {
+            var result = DiscoveryResult(controls: controls, nestedRegions: regions, windowFrame: windowFrame,
+                                         windowTitle: windowTitle, outerPageFrame: outerPageFrame)
+            result.visited = index
+            return result
+        }
 
         while index < queue.count, results.count < 48, ContinuousClock.now < deadline {
             guard !Task.isCancelled else {
-                return DiscoveryResult(controls: [], nestedRegions: [], windowFrame: windowFrame, windowTitle: windowTitle, outerPageFrame: outerPageFrame)
+                return finished([], regions: [])
             }
             let entry = queue[index]
             index += 1
@@ -483,13 +494,7 @@ struct NativeControl: @unchecked Sendable {
                 if label != nil {
                     let liveCount = results.filter { $0.surface == .liveOuter }.count
                     if liveCount > 1 {
-                        return DiscoveryResult(
-                            controls: results,
-                            nestedRegions: nestedRegions,
-                            windowFrame: windowFrame,
-                            windowTitle: windowTitle,
-                            outerPageFrame: outerPageFrame
-                        )
+                        return finished(results, regions: nestedRegions)
                     }
                 }
             }
@@ -511,13 +516,7 @@ struct NativeControl: @unchecked Sendable {
                             var total = 0
                             guard AXUIElementGetAttributeValueCount(node, key as CFString, &total) == .success,
                                   total <= limit else {
-                                return DiscoveryResult(
-                                    controls: [],
-                                    nestedRegions: nestedRegions,
-                                    windowFrame: windowFrame,
-                                    windowTitle: windowTitle,
-                                    outerPageFrame: outerPageFrame
-                                )
+                                return finished([], regions: nestedRegions)
                             }
                         }
                         let elements = values.prefix(limit).compactMap(asElement)
@@ -540,18 +539,12 @@ struct NativeControl: @unchecked Sendable {
             }
         }
         if label != nil && (index < queue.count || queue.count >= 320) {
-            return DiscoveryResult(controls: [], nestedRegions: nestedRegions, windowFrame: windowFrame, windowTitle: windowTitle, outerPageFrame: outerPageFrame)
+            return finished([], regions: nestedRegions)
         }
         guard !Task.isCancelled, let current = focusedWindow(pid), CFEqual(current, window) else {
-            return DiscoveryResult(controls: [], nestedRegions: nestedRegions, windowFrame: windowFrame, windowTitle: windowTitle, outerPageFrame: outerPageFrame)
+            return finished([], regions: nestedRegions)
         }
-        return DiscoveryResult(
-            controls: results,
-            nestedRegions: nestedRegions,
-            windowFrame: windowFrame,
-            windowTitle: windowTitle,
-            outerPageFrame: outerPageFrame
-        )
+        return finished(results, regions: nestedRegions)
     }
 
     static func focusedWindow(_ pid: pid_t) -> AXUIElement? {

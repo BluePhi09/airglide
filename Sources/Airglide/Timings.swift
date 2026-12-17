@@ -91,9 +91,26 @@ enum Timings {
         return shot
     }
 
-    /// The current request read the front window's controls over Accessibility.
-    static func scanned(_ controls: Int, since start: ContinuousClock.Instant) {
-        live?.scanned(controls, duration: ContinuousClock.now - start)
+    /// The current request read the front window's controls over Accessibility: the controls it kept, the elements it
+    /// looked at to find them, and whether it read them now or took them from the live index.
+    static func scanned(_ controls: Int, elements: Int? = nil, source: ScanSource = .scan,
+                        since start: ContinuousClock.Instant) {
+        live?.scanned(controls, elements: elements, source: source, duration: ContinuousClock.now - start)
+    }
+
+    /// The current request's screen capture was encoded as a JPEG. The capture it belongs to is marked next.
+    static func encoded(since start: ContinuousClock.Instant) {
+        live?.encoded(ContinuousClock.now - start)
+    }
+
+    /// The current request starts to write the instruction of a model request.
+    static func promptStarted() {
+        live?.promptStarted()
+    }
+
+    /// The current request's latest model call came back with an action it can use.
+    static func modelAction() {
+        live?.modelAction()
     }
 
     /// A model call of the current request, leaving now.
@@ -300,22 +317,32 @@ struct Span: Sendable, Equatable {
     var end: ContinuousClock.Instant?
 }
 
-/// A screen capture: how long it took, its pixel size and its JPEG bytes.
+/// A screen capture: how long it took, its pixel size and its JPEG bytes. The duration includes the JPEG encode,
+/// which is also kept on its own.
 struct CaptureMarks: Sendable, Equatable {
     var duration: Duration
     var width: Int?
     var height: Int?
     var jpegBytes: Int
+    var encode: Duration?
 }
 
-/// An Accessibility read of the front window: how long it took and how many controls it found.
-/// The read stops at its 700 ms cap.
+/// Where a request's list of controls came from: a read of the front window made for it, or the live index.
+enum ScanSource: String, Sendable {
+    case scan, index
+}
+
+/// An Accessibility read of the front window: how long it took, how many controls it found and how many elements it
+/// looked at. The read stops at its 700 ms cap.
 struct ScanMarks: Sendable, Equatable {
     var duration: Duration
     var controls: Int
+    var elements: Int?
+    var source: ScanSource = .scan
 }
 
-/// What URLSession measured for one model call, in milliseconds.
+/// What URLSession measured for one model call, in milliseconds. The upload is the time from the first byte of the
+/// request leaving to the last.
 struct NetworkMarks: Sendable, Equatable {
     var firstByte: Int?
     var total: Int?
@@ -324,6 +351,7 @@ struct NetworkMarks: Sendable, Equatable {
     var tls: Int?
     var reusedConnection: Bool?
     var protocolName: String?
+    var upload: Int?
 }
 
 /// One model call, as it left and came back.
@@ -344,12 +372,16 @@ struct ModelCallMarks: Sendable {
     var instructionCharacters: Int?
     /// When the request around the instruction started to be built.
     var built: ContinuousClock.Instant?
+    /// When the instruction itself started to be written, before the request around it.
+    var prompt: ContinuousClock.Instant?
     /// Keychain reads since the call before.
     var keyRead: Duration?
     /// The capture sent with this call.
     var capture: CaptureMarks?
     var scan: ScanMarks?
     var network: NetworkMarks?
+    /// When the answer had been read into an action Airglide can use.
+    var action: ContinuousClock.Instant?
 }
 
 /// The moments one request passed through, on the monotonic clock, and what it did.
@@ -409,6 +441,12 @@ struct TimingMarks: Sendable {
     /// Reads of the installed apps list while the request was routed or ran.
     var catalogScan: Duration = .zero
     var calls: [ModelCallMarks] = []
+    /// The request's first read of the front window's controls and its first screenshot, whether or not a model call
+    /// took them, so a built-in command's look is timed too.
+    var firstScan: ScanMarks?
+    var firstCapture: CaptureMarks?
+    /// When the first model answer had been read into an action Airglide can use.
+    var modelAction: ContinuousClock.Instant?
 }
 
 /// The launch the records come from.
@@ -650,6 +688,9 @@ final class RequestTiming: @unchecked Sendable {
     private var keyReadSinceCall: Duration?
     private var capture: CaptureMarks?
     private var scan: ScanMarks?
+    /// The JPEG encode of the capture about to be marked, and when the next call's instruction started.
+    private var encode: Duration?
+    private var promptAt: ContinuousClock.Instant?
     /// The status a request left when it started no task. Set and read on the main actor.
     var status: (@MainActor () -> String)?
 
@@ -720,18 +761,42 @@ final class RequestTiming: @unchecked Sendable {
         locked { instruction = (characters, now) }
     }
 
+    func promptStarted(at now: ContinuousClock.Instant = .now) {
+        locked { promptAt = now }
+    }
+
+    func encoded(_ duration: Duration) {
+        locked { encode = duration }
+    }
+
     func captured(_ jpeg: Data, duration: Duration) {
         let size = Timings.jpegSize(jpeg)
         locked {
             marks.captures += 1
-            capture = CaptureMarks(duration: duration, width: size?.width, height: size?.height, jpegBytes: jpeg.count)
+            // A thumbnail for a change check encodes no picture.
+            let shot = CaptureMarks(duration: duration, width: size?.width, height: size?.height, jpegBytes: jpeg.count,
+                                    encode: jpeg.isEmpty ? nil : encode)
+            encode = nil
+            capture = shot
+            if !jpeg.isEmpty && marks.firstCapture == nil { marks.firstCapture = shot }
         }
     }
 
-    func scanned(_ controls: Int, duration: Duration) {
+    func scanned(_ controls: Int, elements: Int? = nil, source: ScanSource = .scan, duration: Duration) {
         locked {
             marks.scans += 1
-            scan = ScanMarks(duration: duration, controls: controls)
+            let read = ScanMarks(duration: duration, controls: controls, elements: elements, source: source)
+            scan = read
+            if marks.firstScan == nil { marks.firstScan = read }
+        }
+    }
+
+    /// The latest call's answer is an action Airglide can use.
+    func modelAction(at now: ContinuousClock.Instant = .now) {
+        locked {
+            guard let last = marks.calls.indices.last, marks.calls[last].action == nil else { return }
+            marks.calls[last].action = now
+            if marks.modelAction == nil { marks.modelAction = now }
         }
     }
 
@@ -820,6 +885,7 @@ final class RequestTiming: @unchecked Sendable {
             call.host = host
             call.instructionCharacters = instruction?.characters
             call.built = instruction?.at
+            call.prompt = promptAt
             call.keyRead = keyReadSinceCall
             call.scan = scan
             if image.count > 0 {
@@ -827,6 +893,7 @@ final class RequestTiming: @unchecked Sendable {
                 capture = nil
             }
             instruction = nil
+            promptAt = nil
             keyReadSinceCall = nil
             scan = nil
             marks.calls.append(call)
@@ -943,7 +1010,8 @@ final class ModelCallMetrics: NSObject, URLSessionTaskDelegate, @unchecked Senda
                             dns: ms(last.domainLookupStartDate, last.domainLookupEndDate),
                             connect: ms(last.connectStartDate, last.connectEndDate),
                             tls: ms(last.secureConnectionStartDate, last.secureConnectionEndDate),
-                            reusedConnection: last.isReusedConnection, protocolName: last.networkProtocolName)
+                            reusedConnection: last.isReusedConnection, protocolName: last.networkProtocolName,
+                            upload: ms(last.requestStartDate, last.requestEndDate))
     }
 }
 
@@ -1118,6 +1186,7 @@ struct TimingRecord {
         var transcript: Int
         var started: Int?
         var plan: Int?
+        var modelAction: Int?
         var pointerShown: Int?
         var reviewShown: Int?
         var reviewResolved: Int?
@@ -1149,6 +1218,9 @@ struct TimingRecord {
         var totalWithoutReview: Int?
         /// Screen capture, control scan and building the request, before the first model call left.
         var startedToFirstCall: Int?
+        /// From the end of speech, or from a typed request, to the first model request ready and leaving.
+        var endOfSpeechToFirstCall: Int?
+        var transcriptToFirstCall: Int?
         var modelWait: Int?
         var reviewWait: Int
         var queueWait: Int?
@@ -1176,6 +1248,30 @@ struct TimingRecord {
         var scan: Int?
         var scanControls: Int?
         var network: NetworkMarks?
+        var scanElements: Int?
+        var scanSource: String?
+        var encode: Int?
+        /// From starting to write the instruction to sending it.
+        var prompt: Int?
+        /// From sending to having the answer read into an action.
+        var action: Int?
+    }
+
+    /// What it cost the request to look before it acted: its first read of the front window's controls, its first
+    /// screenshot, and its first model call from writing the instruction to the action read from the answer.
+    struct Look: Equatable {
+        var scanSource: String?
+        var scan: Int?
+        var scanElements: Int?
+        var scanControls: Int?
+        var screenshot: Int?
+        var encode: Int?
+        var pictureBytes: Int?
+        var prompt: Int?
+        var bodyBytes: Int?
+        var upload: Int?
+        var firstByte: Int?
+        var modelAction: Int?
     }
 
     var request: Int
@@ -1191,6 +1287,7 @@ struct TimingRecord {
     var firstActionKind: String?
     var marks: Marks
     var durations: Durations
+    var look: Look
     /// Each recognizer final of the words, in milliseconds after the first mark, and whether its words changed.
     var finals: [(at: Int, changed: Bool)]
     var audio: Int?
@@ -1266,7 +1363,8 @@ struct TimingRecord {
                       deadline: at(m.deadline), judgeStart: at(m.judgeStart), judgeEnd: at(m.judgeEnd),
                       endOfSpeech: at(m.endOfSpeech), decodeStart: at(m.decodeStart), decodeEnd: at(m.decodeEnd),
                       transcript: Self.milliseconds(from: origin, to: m.transcript), started: at(m.started),
-                      plan: at(plan), pointerShown: at(m.pointerShown), reviewShown: at(m.reviews.first?.lowerBound),
+                      plan: at(plan), modelAction: at(m.modelAction), pointerShown: at(m.pointerShown),
+                      reviewShown: at(m.reviews.first?.lowerBound),
                       reviewResolved: at(m.reviews.last?.upperBound), firstAction: at(first?.0),
                       replyShown: at(m.replyShown), speechStarted: at(m.speechStarted), finished: at(m.finished))
         durations = Durations(
@@ -1290,11 +1388,21 @@ struct TimingRecord {
             total: span(m.endOfSpeech ?? m.transcript, m.finished),
             totalWithoutReview: unreviewed(m.endOfSpeech ?? m.transcript, m.finished),
             startedToFirstCall: span(m.started, m.calls.first?.sent),
+            endOfSpeechToFirstCall: span(m.endOfSpeech, m.calls.first?.sent),
+            transcriptToFirstCall: span(m.transcript, m.calls.first?.sent),
             modelWait: m.calls.isEmpty ? nil : m.calls.compactMap { span($0.sent, $0.received) }.reduce(0, +),
             reviewWait: Self.milliseconds(m.reviews.reduce(Duration.zero) { $0 + ($1.upperBound - $1.lowerBound) }),
             queueWait: m.queued ? span(m.transcript, m.started) : nil,
             keyRead: Self.milliseconds(m.keyRead),
             catalogScan: Self.milliseconds(m.catalogScan + (m.judgeCatalogScan ?? .zero)))
+        let firstCall = m.calls.first
+        look = Look(scanSource: m.firstScan?.source.rawValue, scan: m.firstScan.map { Self.milliseconds($0.duration) },
+                    scanElements: m.firstScan?.elements, scanControls: m.firstScan?.controls,
+                    screenshot: m.firstCapture.map { Self.milliseconds($0.duration) },
+                    encode: m.firstCapture?.encode.map { Self.milliseconds($0) }, pictureBytes: m.firstCapture?.jpegBytes,
+                    prompt: span(firstCall?.prompt, firstCall?.sent), bodyBytes: firstCall?.bytesSent,
+                    upload: firstCall?.network?.upload, firstByte: firstCall?.network?.firstByte,
+                    modelAction: span(firstCall?.sent, firstCall?.action))
         finals = m.finals.map { (at: Self.milliseconds(from: origin, to: $0.at), changed: $0.changed) }
         audio = m.audio.map { Self.milliseconds($0) }
         catalogScannedWhileJudging = m.judgeCatalogScan != nil
@@ -1315,7 +1423,9 @@ struct TimingRecord {
                  keyRead: call.keyRead.map { Self.milliseconds($0) }, capture: call.capture.map { Self.milliseconds($0.duration) },
                  captureWidth: call.capture?.width, captureHeight: call.capture?.height,
                  captureJPEGBytes: call.capture?.jpegBytes, scan: call.scan.map { Self.milliseconds($0.duration) },
-                 scanControls: call.scan?.controls, network: call.network)
+                 scanControls: call.scan?.controls, network: call.network, scanElements: call.scan?.elements,
+                 scanSource: call.scan?.source.rawValue, encode: call.capture?.encode.map { Self.milliseconds($0) },
+                 prompt: span(call.prompt, call.sent), action: span(call.sent, call.action))
         }
         tokens = TokenUsage.sum(reported)
         usage = answered == 0 ? "none" : reported.count == answered ? "reported"
@@ -1347,6 +1457,7 @@ struct TimingRecord {
                 ("transcript", .int(marks.transcript)),
                 ("started", .number(marks.started)),
                 ("plan", .number(marks.plan)),
+                ("model_action", .number(marks.modelAction)),
                 ("pointer_shown", .number(marks.pointerShown)),
                 ("review_shown", .number(marks.reviewShown)),
                 ("review_resolved", .number(marks.reviewResolved)),
@@ -1377,11 +1488,27 @@ struct TimingRecord {
                 ("total", .number(durations.total)),
                 ("total_without_review", .number(durations.totalWithoutReview)),
                 ("started_to_first_call", .number(durations.startedToFirstCall)),
+                ("end_of_speech_to_first_call", .number(durations.endOfSpeechToFirstCall)),
+                ("transcript_to_first_call", .number(durations.transcriptToFirstCall)),
                 ("model_wait", .number(durations.modelWait)),
                 ("review_wait", .int(durations.reviewWait)),
                 ("queue_wait", .number(durations.queueWait)),
                 ("key_read", .int(durations.keyRead)),
                 ("catalog_scan", .int(durations.catalogScan))
+            ])),
+            ("look", .object([
+                ("scan_source", .text(look.scanSource)),
+                ("scan_ms", .number(look.scan)),
+                ("scan_elements", .number(look.scanElements)),
+                ("scan_controls", .number(look.scanControls)),
+                ("screenshot_ms", .number(look.screenshot)),
+                ("encode_ms", .number(look.encode)),
+                ("picture_bytes", .number(look.pictureBytes)),
+                ("prompt_ms", .number(look.prompt)),
+                ("body_bytes", .number(look.bodyBytes)),
+                ("upload_ms", .number(look.upload)),
+                ("first_byte_ms", .number(look.firstByte)),
+                ("model_action_ms", .number(look.modelAction))
             ])),
             ("finals", .array(finals.map { TimingValue.object([("at_ms", .int($0.at)), ("text_changed", .bool($0.changed))]) })),
             ("audio_ms", .number(audio)),
@@ -1428,20 +1555,26 @@ struct TimingRecord {
             ("sent_ms", .int(call.sent)),
             ("received_ms", .number(call.received)),
             ("duration_ms", .number(call.duration)),
+            ("action_ms", .number(call.action)),
             ("status", .number(call.status)),
             ("bytes_sent", .int(call.bytesSent)),
             ("screenshot_bytes_sent", .int(call.screenshotBytes)),
             ("bytes_received", .number(call.bytesReceived)),
             ("instruction_characters", .number(call.instructionCharacters)),
+            ("prompt_ms", .number(call.prompt)),
             ("build_ms", .number(call.build)),
             ("key_read_ms", .number(call.keyRead)),
             ("capture_ms", .number(call.capture)),
+            ("encode_ms", .number(call.encode)),
             ("capture_width", .number(call.captureWidth)),
             ("capture_height", .number(call.captureHeight)),
             ("capture_jpeg_bytes", .number(call.captureJPEGBytes)),
             ("scan_ms", .number(call.scan)),
             ("scan_controls", .number(call.scanControls)),
+            ("scan_elements", .number(call.scanElements)),
+            ("scan_source", .text(call.scanSource)),
             ("first_byte_ms", .number(call.network?.firstByte)),
+            ("upload_ms", .number(call.network?.upload)),
             ("http_ms", .number(call.network?.total)),
             ("dns_ms", .number(call.network?.dns)),
             ("connect_ms", .number(call.network?.connect)),
@@ -1476,6 +1609,12 @@ struct TimingRecord {
         case "partly reported": text += ", tokens in \(count(tokens.input)) out \(count(tokens.output)) (partly reported)"
         case "not reported": text += ", tokens not reported"
         default: break
+        }
+        if let scan = look.scan {
+            text += " · look: \(look.scanSource ?? "scan") \(scan) ms for \(count(look.scanControls)) controls"
+            if let screenshot = look.screenshot { text += ", screenshot \(screenshot) ms" }
+        } else if let screenshot = look.screenshot {
+            text += " · look: screenshot \(screenshot) ms"
         }
         return text
     }

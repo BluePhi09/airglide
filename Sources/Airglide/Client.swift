@@ -219,6 +219,7 @@ struct Client {
     func nextOnce(prompt: String, jpeg: Data, previous: [String], history: [Action], reply: Reply? = nil,
                   workspace: String = "", expectsAction: Bool = false, withoutSight: Bool = false,
                   strict: Bool) async throws -> Action {
+        Timings.promptStarted()
         var instruction = try Self.instruction(prompt: prompt, previous: previous, history: history,
                                                control: settings.allowActions, reply: reply, workspace: workspace,
                                                hasImage: !jpeg.isEmpty, withoutSight: withoutSight)
@@ -237,7 +238,9 @@ struct Client {
         }
         // A model that cannot act here, or has not acted yet for a request to act, cannot have done anything.
         let canAct = settings.allowActions && (!jpeg.isEmpty || withoutSight)
-        return try decode(data, expectsAction: expectsAction, rejectClaims: !canAct || (expectsAction && history.isEmpty))
+        let action = try decode(data, expectsAction: expectsAction, rejectClaims: !canAct || (expectsAction && history.isEmpty))
+        Timings.modelAction()
+        return action
     }
 
     /// True for the provider's answer to a picture it cannot take: HTTP 400 about image, multimodal or vision input.
@@ -258,10 +261,13 @@ struct Client {
     }
 
     func planOnce(_ prompt: String, context: String, expectsAction: Bool = false, strict: Bool) async throws -> MacPlan {
+        Timings.promptStarted()
         var instruction = MacCommand.instructions + "\nLast output: " + context + "\nUser: " + prompt
         if strict { instruction += "\n" + ModelReply.stricter(allowed: "the actions in the examples above") }
         let request = try request(prompt: instruction, jpeg: Data())
-        return try Self.macPlan(from: payload(await send(request)), expectsAction: expectsAction)
+        let plan = try Self.macPlan(from: payload(await send(request)), expectsAction: expectsAction)
+        Timings.modelAction()
+        return plan
     }
 
     static func macPlan(from bytes: Data, expectsAction: Bool = false) throws -> MacPlan {
