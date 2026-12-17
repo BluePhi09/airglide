@@ -62,11 +62,11 @@ jobs:
     name: Benchmark the Mac app (${{ matrix.os }})
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref_name, 'claude/mac-bench')) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 110
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [macos-15, macos-26]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,21 +79,43 @@ jobs:
       - name: Build the app
         run: ./build.sh
       - name: Check what macOS lets the app do
+        timeout-minutes: 8
         run: ./scripts/bench/permissions.sh dist/bench/permissions
-      # Apps quit between requests and must not reopen old windows or show a first-run page when they start again.
+      # Apps quit between requests and must not reopen old windows or stop at a first-run page when they start again.
       - name: Prepare the desktop
         run: |
           defaults write -g ApplePersistenceIgnoreState -bool true
-          mkdir -p "$HOME/Library/Application Support/Google/Chrome"
-          touch "$HOME/Library/Application Support/Google/Chrome/First Run"
-      - name: Run the benchmark
+          open -g -a "Google Chrome" --args --no-first-run --no-default-browser-check --use-mock-keychain || true
+          sleep 5
+      - name: Record the requests the app sends to a model
+        timeout-minutes: 15
         env:
           BENCH_OUT: dist/bench
-          BENCH_PASSES: 1
-          BENCH_VARIANTS: none
-          BENCH_PROVIDERS: demo
-          BENCH_CAPTURE: 1
+          BENCH_CONFIGS: capture
+          BENCH_TIMEOUT: 12
           BENCH_SHOTS: 1
+        run: ./scripts/bench/run.sh
+      - name: Keep the recorded requests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture-${{ matrix.os }}
+          path: |
+            dist/bench/capture
+            dist/bench/permissions
+            dist/bench/machine.json
+          if-no-files-found: ignore
+      - name: Time the requests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 75
+        env:
+          BENCH_OUT: dist/bench
+          BENCH_CONFIGS: demo chat tools speech
+          BENCH_PASSES: 5
+          BENCH_VARIANTS: first
+          BENCH_MODEL_PASSES: 2
+          BENCH_SPEECH_PASSES: 2
+          BENCH_TIMEOUT: 15
         run: ./scripts/bench/run.sh
       - name: Keep the benchmark record
         if: always()

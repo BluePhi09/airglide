@@ -7,38 +7,37 @@
 # types and clicks, so leave the Mac alone while it runs. The app is started from this shell, so it has the
 # permissions this terminal has; it needs Accessibility, and the model configurations also Screen Recording.
 # Results land in $BENCH_OUT (default dist/bench): machine.json, summary.txt and one folder per configuration
-# with observed.jsonl, results.jsonl, probe.json and the app's output. A low score is not a failure; the script
-# fails only when the app crashes or hangs.
+# with observed.jsonl, results.jsonl, table.txt, probe.json and the app's output. One line per request is printed
+# as it finishes. A low score is not a failure; the script fails only when the app crashes or hangs.
 #
 # Optional environment:
+#   BENCH_CONFIGS      what to run, in order (default demo):
+#                        demo     the offline preview, no model
+#                        chat     provider "OpenAI compatible" with screen context and actions, against a local
+#                                 stand-in model that answers with hand-written ideal replies
+#                        tools    provider "Mac tools" against the same stand-in
+#                        speech   the offline preview, with the words fed through the app's end-of-speech detection
+#                        capture  each line said once as in chat, recording every request the app sends,
+#                                 screenshots included, in capture/fixtures. Only on a machine with nothing
+#                                 private on screen.
 #   BENCH_APP          the app binary (default dist/Airglide.app/Contents/MacOS/Airglide)
 #   BENCH_OUT          results folder (default dist/bench)
-#   BENCH_PASSES       passes over the list (default 5)
-#   BENCH_MODEL_PASSES passes in the stand-in model configurations (default BENCH_PASSES)
-#   BENCH_VARIANTS     when the hearing variants are said: first (first pass) | all | none (default first)
-#   BENCH_PROVIDERS    configurations: demo (no model), chat and tools (a local stand-in model) (default demo)
-#   BENCH_SPEECH       1 to also run the list through the app's end-of-speech detection, no model (default 0)
-#   BENCH_SPEECH_PASSES  passes in that mode (default 3)
+#   BENCH_PASSES       passes over the list in demo (default 5)
+#   BENCH_VARIANTS     when demo and speech say the hearing variants: first (first pass) | all | none (default first)
+#   BENCH_MODEL_PASSES passes in chat and tools (default 2); they say no variants
+#   BENCH_SPEECH_PASSES passes in speech (default 2)
 #   BENCH_TIMEOUT      seconds one request may take (default 20)
 #   BENCH_ONLY         comma-separated request ids
-#   BENCH_CAPTURE      1 to first say each line once to the stand-in model as provider "OpenAI compatible"
-#                      and record every request the app sends, screenshots included, in chat-capture/fixtures.
-#                      Only on a machine with nothing private on screen.
 #   BENCH_SHOTS        1 to keep a screenshot after each request of the first pass (local files only)
 #   BENCH_PORT         port of the stand-in model (default 8765)
-#   BENCH_RUN_MINUTES  a configuration that runs longer counts as a hang (default 75)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
 list=${1:-scripts/bench/requests.json}
 app=${BENCH_APP:-dist/Airglide.app/Contents/MacOS/Airglide}
 out=${BENCH_OUT:-dist/bench}
-passes=${BENCH_PASSES:-5}
-variants=${BENCH_VARIANTS:-first}
-providers=${BENCH_PROVIDERS:-demo}
 timeout=${BENCH_TIMEOUT:-20}
 port=${BENCH_PORT:-8765}
-minutes=${BENCH_RUN_MINUTES:-75}
 reports=~/Library/Logs/DiagnosticReports
 status=0
 
@@ -49,28 +48,31 @@ os="macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
 cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m)
 cores=$(sysctl -n hw.ncpu)
 memory=$(sysctl -n hw.memsize)
-cat > "$out/machine.json" <<EOF
-{"os": "$os", "cpu": "$cpu", "cores": $cores, "memory_bytes": $memory, "commit": "$commit",
- "list": "$list", "passes": $passes, "variants": "$variants", "started": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
-EOF
 display=$(system_profiler SPDisplaysDataType 2>/dev/null | sed -n 's/.*Resolution: \([0-9]*\) x \([0-9]*\).*/\1x\2/p' | head -n 1)
-echo "Benchmark of $commit on $os, $cpu, $cores cores, $((memory / 1073741824)) GB, display ${display:-unknown}; list $list"
+cat > "$out/machine.json" <<EOF
+{"os": "$os", "cpu": "$cpu", "cores": $cores, "memory_bytes": $memory, "display": "${display:-unknown}",
+ "commit": "$commit", "list": "$list", "started": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+EOF
+echo "Benchmark of $commit on $os, $cpu, $cores cores, $((memory / 1073741824)) GB, display ${display:-unknown}"
 
-extra=(--bench-states "$PWD/scripts/bench/states.json")
-[ "${BENCH_SHOTS:-0}" = 1 ] && extra+=(--bench-shots)
-[ -n "${BENCH_ONLY:-}" ] && extra+=(--bench-only "$BENCH_ONLY")
+common=(--bench "$list" --bench-timeout "$timeout" --bench-states "$PWD/scripts/bench/states.json"
+        --bench-endpoint "http://127.0.0.1:$port/v1/chat/completions")
+[ "${BENCH_SHOTS:-0}" = 1 ] && common+=(--bench-shots)
+[ -n "${BENCH_ONLY:-}" ] && common+=(--bench-only "$BENCH_ONLY")
 
-# Runs one configuration: name, provider, passes, hearing variants, then extra app options.
+# Runs one configuration: its name, then the app options. The app writes one line per request; when it stops
+# answering it records the request it was on and quits, and the run goes on from the next request.
 run() {
-    local name=$1 provider=$2 count=$3 said=$4
-    shift 4
-    local dir=$out/$name stub=""
+    local name=$1
+    shift
+    local dir=$out/$name stub="" provider=demo
+    case " $* " in *" --bench-provider chat "*) provider=chat ;; *" --bench-provider tools "*) provider=tools ;; esac
     rm -rf "$dir"
     mkdir -p "$dir"
     echo "::group::Benchmark: $name"
     if [ "$provider" != demo ]; then
         local record=()
-        [ "$name" = chat-capture ] && record=(--record "$dir/fixtures")
+        [ "$name" = capture ] && record=(--record "$dir/fixtures")
         python3 scripts/bench/standin_model.py --port "$port" --current "$dir/current.json" \
             --replies scripts/bench/ideal-replies.json --captured-commit "$commit" --captured-os "$os" \
             --captured-display "${display:-unknown}" ${record[@]+"${record[@]}"} 2> "$dir/standin.log" &
@@ -80,26 +82,18 @@ run() {
             sleep 0.1
         done
     fi
-    local marker
+    local marker start=0 code=0 launches=0
     marker=$(mktemp)
-    "$app" --bench "$list" --bench-out "$dir" --bench-provider "$provider" --bench-passes "$count" \
-        --bench-variants "$said" --bench-timeout "$timeout" \
-        --bench-endpoint "http://127.0.0.1:$port/v1/chat/completions" "${extra[@]}" "$@" \
-        > "$dir/app.out" 2> "$dir/app.err" &
-    local pid=$! started=$SECONDS code
-    while kill -0 "$pid" 2>/dev/null; do
-        if [ $((SECONDS - started)) -gt $((minutes * 60)) ]; then
-            echo "The app hung: still running after $minutes minutes."
-            kill "$pid"
-            sleep 2
-            kill -9 "$pid" 2>/dev/null
-            status=1
-            break
-        fi
-        sleep 2
+    while [ $launches -lt 12 ]; do
+        launches=$((launches + 1))
+        "$app" "${common[@]}" --bench-out "$dir" --bench-start "$start" "$@" \
+            > "$dir/app.out" 2> >(tee -a "$dir/app.err" >&2)
+        code=$?
+        [ "$code" = 3 ] || break
+        status=1
+        start=$(wc -l < "$dir/observed.jsonl" | tr -d ' ')
+        echo "The app stopped answering; going on from request $((start + 1))."
     done
-    wait "$pid"
-    code=$?
     [ -n "$stub" ] && kill "$stub" 2>/dev/null
     if [ "$code" != 0 ]; then
         echo "The app exited with status $code."
@@ -113,25 +107,23 @@ run() {
         cp $found "$dir/" 2>/dev/null
         status=1
     fi
-    echo "--- app output (last lines)"
-    tail -n 25 "$dir/app.err"
     echo "::endgroup::"
     if [ -s "$dir/observed.jsonl" ]; then
         python3 scripts/bench/judge.py "$list" "$dir" --label "$os $commit $name" | tee "$dir/table.txt"
     fi
 }
 
-if [ "${BENCH_CAPTURE:-0}" = 1 ]; then
-    run chat-capture chat 1 none --bench-ignore-needs
-fi
-for provider in $providers; do
-    count=$passes
-    [ "$provider" != demo ] && count=${BENCH_MODEL_PASSES:-$passes}
-    run "$provider-text" "$provider" "$count" "$variants"
+for config in ${BENCH_CONFIGS:-demo}; do
+    case $config in
+        demo) run demo --bench-provider demo --bench-passes "${BENCH_PASSES:-5}" --bench-variants "${BENCH_VARIANTS:-first}" ;;
+        chat) run chat --bench-provider chat --bench-passes "${BENCH_MODEL_PASSES:-2}" --bench-variants none ;;
+        tools) run tools --bench-provider tools --bench-passes "${BENCH_MODEL_PASSES:-2}" --bench-variants none ;;
+        speech) run speech --bench-provider demo --bench-passes "${BENCH_SPEECH_PASSES:-2}" \
+                    --bench-variants "${BENCH_VARIANTS:-first}" --bench-speech ;;
+        capture) run capture --bench-provider chat --bench-passes 1 --bench-variants none --bench-ignore-needs ;;
+        *) echo "Unknown configuration: $config"; status=2 ;;
+    esac
 done
-if [ "${BENCH_SPEECH:-0}" = 1 ]; then
-    run demo-speech demo "${BENCH_SPEECH_PASSES:-3}" "$variants" --bench-speech
-fi
 
 results=$(ls "$out"/*/results.jsonl 2>/dev/null)
 if [ -n "$results" ]; then
