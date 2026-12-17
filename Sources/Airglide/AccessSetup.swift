@@ -92,7 +92,7 @@ struct AccessSetup: View {
                        switchRevision += 1
                    })
                 .id(switchRevision)
-            Text("While Airglide listens or its command field is open, it reads the buttons and labels in the window in front, never what is typed in a field, and keeps them in memory so commands act sooner. Nothing is sent until a request needs it.")
+            Text("When you start to speak a request, Airglide reads the buttons and labels in the window in front, never what is typed in a field, and keeps them in memory so the request acts sooner. Nothing is sent until a request needs it.")
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
         walkthrough

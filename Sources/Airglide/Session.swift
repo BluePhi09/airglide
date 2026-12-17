@@ -39,7 +39,7 @@ final class Session: ObservableObject {
     @Published private(set) var compact = true {
         didSet { if compact != oldValue { liveIndex.attentionChanged() } }
     }
-    /// The front window's controls, kept ready while Airglide listens or its command field is open. The app starts it;
+    /// The front window's controls, read when spoken words begin so the request finds them ready. The app starts it;
     /// a session made in a test never does.
     let liveIndex = LiveIndex()
     /// A screenshot taken when spoken words began, for the model request they may become. That request's first step
