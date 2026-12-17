@@ -10,6 +10,32 @@ namespace Airglide;
 static class CaptureChecks
 {
     [DllImport("user32")] static extern bool GetWindowDisplayAffinity(nint window, out uint affinity);
+    [DllImport("user32", SetLastError = true)] static extern bool SetWindowDisplayAffinity(nint window, uint affinity);
+    [DllImport("dwmapi")] static extern int DwmIsCompositionEnabled(out bool enabled);
+    [DllImport("user32")] static extern int GetWindowLong(nint window, int index);
+
+    // What Windows does here with a window left out of captures for a while, and with one shown black in them.
+    static async Task<string> Probe(Window window, Drawing.Rectangle screen, Drawing.Rectangle area)
+    {
+        nint handle = new WindowInteropHelper(window).Handle;
+        DwmIsCompositionEnabled(out bool composed);
+        var parts = new List<string> { $"composition {composed}, layered {(GetWindowLong(handle, -20) & 0x80000) != 0}" };
+        foreach (uint affinity in new uint[] { 0x11, 0x1 })
+        {
+            bool set = SetWindowDisplayAffinity(handle, affinity);
+            int error = set ? 0 : Marshal.GetLastWin32Error();
+            GetWindowDisplayAffinity(handle, out uint reads);
+            await Task.Delay(700);
+            using var plain = Screenshot(screen);
+            using var graphics = new Drawing.Bitmap(screen.Width, screen.Height);
+            using (var g = Drawing.Graphics.FromImage(graphics)) g.CopyFromScreen(screen.Location, Drawing.Point.Empty, screen.Size);
+            parts.Add($"0x{affinity:X} set {set} error {error} reads 0x{reads:X}: covered {Covered(plain, area):P0}, " +
+                $"without layered windows {Covered(graphics, area):P0}, middle {plain.GetPixel(area.Left + area.Width / 2, area.Top + area.Height / 2)}");
+        }
+        SetWindowDisplayAffinity(handle, 0);
+        await Task.Delay(300);
+        return string.Join("; ", parts);
+    }
 
     static uint Affinity(Window window) =>
         GetWindowDisplayAffinity(new WindowInteropHelper(window).Handle, out uint affinity) ? affinity : uint.MaxValue;
@@ -122,9 +148,10 @@ static class CaptureChecks
             var composer = bar.ComposerPixels;
             composer.Offset(-screen.X, -screen.Y);
             var (shown, leftOut, least, most) = await Compare(screen, composer, "capture-bar", Rounds);
+            string probe = leftOut == Rounds ? "" : " · " + await Probe(bar, screen, composer);
             Checks.Check(shown == Rounds && leftOut == Rounds && Affinity(bar) == 0,
                 $"The open bar is in every screenshot another app takes and left out of every one Airglide takes " +
-                $"({shown}/{Rounds} show it, {leftOut}/{Rounds} leave it out; covered at least {least:P0} and at most {most:P0})");
+                $"({shown}/{Rounds} show it, {leftOut}/{Rounds} leave it out; covered at least {least:P0} and at most {most:P0}){probe}");
             bar.Hide();
 
             settings = new Settings(new Preferences(), new Voice(), false) { WindowStartupLocation = WindowStartupLocation.Manual,
@@ -132,9 +159,10 @@ static class CaptureChecks
             settings.Show();
             await Task.Delay(900);
             (shown, leftOut, least, most) = await Compare(screen, Inside(settings, screen, 40), "capture-settings", Rounds);
+            probe = leftOut == Rounds ? "" : " · " + await Probe(settings, screen, Inside(settings, screen, 40));
             Checks.Check(shown == Rounds && leftOut == Rounds && Affinity(settings) == 0,
                 $"The Settings window is in every screenshot another app takes and left out of every one Airglide takes " +
-                $"({shown}/{Rounds} and {leftOut}/{Rounds}; covered at least {least:P0} and at most {most:P0})");
+                $"({shown}/{Rounds} and {leftOut}/{Rounds}; covered at least {least:P0} and at most {most:P0}){probe}");
             settings.Close();
             settings = null;
 
