@@ -78,7 +78,8 @@ sealed partial class LiveDesktopDriver : DesktopDriver
         if (DisplayBounds(displayID) != expectedBounds) throw new UserIssue("Display changed. Reopen Airglide.");
         var screen = new Drawing.Rectangle((int)expectedBounds.X, (int)expectedBounds.Y,
             (int)expectedBounds.Width, (int)expectedBounds.Height);
-        return Task.Run(() => Capture(screen), token);
+        // The bars, pointer and overlays are left out of this copy only, so what the model reads is the desktop itself.
+        return Desktop.WithoutOwnWindows(() => Capture(screen), token);
     }
 
     /// One copy of a display as a JPEG no wider or taller than 1600 pixels, with its 128 by 80 gray sample.

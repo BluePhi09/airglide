@@ -4,7 +4,7 @@ using Drawing = System.Drawing;
 namespace Airglide;
 
 /// Captures part of a display straight from the screen. Airglide's bar, pointer and
-/// settings keep themselves out of captures; windows that hold results stay in.
+/// settings are left out of these captures; windows that hold results stay in.
 sealed class LiveScreenCaptureProvider : ScreenCaptureProvider
 {
     /// A locked or non-interactive session has no desktop to capture.
@@ -23,7 +23,7 @@ sealed class LiveScreenCaptureProvider : ScreenCaptureProvider
     {
         var changed = new List<nint>();
         var app = Application.Current;
-        if (app == null || !app.Dispatcher.CheckAccess() || Environment.GetCommandLineArgs().Contains("--recordable")) return changed;
+        if (app == null || !app.Dispatcher.CheckAccess() || Desktop.Recordable) return changed;
         foreach (Window window in app.Windows)
         {
             if (Equals(window.Tag, Tools.Content)) continue;

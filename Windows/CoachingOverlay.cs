@@ -63,8 +63,8 @@ partial class AnnotationStore
 }
 
 /// A small transparent window that floats above other apps without ever taking focus.
-/// It hugs what it shows, so moving it costs little, and it stays out of captures
-/// unless Airglide runs with --recordable.
+/// It hugs what it shows, so moving it costs little, and it stays out of the screenshots
+/// Airglide takes itself unless Airglide runs with --recordable.
 sealed class OverlayWindow : Window
 {
     static double? scale;
@@ -1079,9 +1079,8 @@ partial class CoachingOverlayView
             Checks.Check(frame.Contains(point) && Above(top.Handle, under) &&
                 OverlayWindow.GetAncestor(OverlayWindow.WindowFromPoint(point), 2) == under,
                 "A point on a coaching card drawn above a window still belongs to that window");
-            bool recordable = Environment.GetCommandLineArgs().Contains("--recordable");
-            Checks.Check(OverlayWindow.GetWindowDisplayAffinity(top.Handle, out uint affinity) && affinity == (recordable ? 0u : 0x11u),
-                recordable ? "Coaching windows can be captured when Airglide runs with --recordable" : "Coaching windows stay out of captures");
+            Checks.Check(OverlayWindow.GetWindowDisplayAffinity(top.Handle, out uint affinity) && affinity == 0 && Desktop.LeftOut(top.Handle),
+                "Coaching windows can be captured by other apps and are left out of Airglide's own screenshots");
             double whole = display.Width * (double)display.Height;
             Checks.Check(view.Windows.All(w => w.PixelFrame.Width * (double)w.PixelFrame.Height < whole * 0.5),
                 "Coaching windows hug their content instead of covering the display");
