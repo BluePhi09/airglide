@@ -56,43 +56,43 @@ https://github.com/user-attachments/assets/65cf0de7-9e23-48e2-8612-95cf951802ec
 <details>
 <summary><b>full demo</b> · about eighty seconds in one take, every request spoken, one "allow once" to close a tab</summary>
 
-VIDEO-URL-PLACEHOLDER: full demo
+https://github.com/user-attachments/assets/f07bf69a-9a81-4626-aa91-f7721bc09276
 
 </details>
 <details>
 <summary><b>voice</b> · it answers on screen, turns the answer red, makes it bigger, clears it and opens calculator</summary>
 
-VIDEO-URL-PLACEHOLDER: voice
+https://github.com/user-attachments/assets/0b5a68bf-18ee-4fcc-a1ab-e1c404561186
 
 </details>
 <details>
 <summary><b>charts</b> · a bar chart from five spoken numbers, then a pie chart, a donut chart and a bar chart again</summary>
 
-VIDEO-URL-PLACEHOLDER: charts
+https://github.com/user-attachments/assets/67d43464-33b2-4998-999a-8738d4437f1c
 
 </details>
 <details>
 <summary><b>email drafts</b> · it makes a bar chart and a pie chart, drafts it to an example.com address as an unsent .eml and opens the folder in file explorer</summary>
 
-VIDEO-URL-PLACEHOLDER: email drafts
+https://github.com/user-attachments/assets/bd4aab6c-40c9-4af1-b11b-53e6c3f756a1
 
 </details>
 <details>
 <summary><b>vector clock</b> · it draws a clock, sets it to 10:10, adds fine ticks and saves it as meridian</summary>
 
-VIDEO-URL-PLACEHOLDER: vector clock
+https://github.com/user-attachments/assets/cc5c1a2a-4cfd-4633-bc34-b33a8ab466b4
 
 </details>
 <details>
 <summary><b>diagrams</b> · it starts a live diagram, adds four parts as you speak and saves a png</summary>
 
-VIDEO-URL-PLACEHOLDER: diagrams
+https://github.com/user-attachments/assets/db5684c6-f155-4546-acd7-b7420692af39
 
 </details>
 <details>
 <summary><b>app control</b> · it switches to edge, scrolls, opens a new tab, closes it after one "allow once", then opens calculator and adds 2 and 2</summary>
 
-VIDEO-URL-PLACEHOLDER: app control
+https://github.com/user-attachments/assets/b81a1179-cc69-4b9a-85b9-ed6ee0485ac7
 
 </details>
 
