@@ -407,6 +407,7 @@ final class Session: ObservableObject {
     }
 
     private func startDictation(afterIdle: Bool = false) {
+        IdleReport.fired("speech recognition restarts")
         voiceTask?.cancel()
         let turn = UUID()
         voiceTurn = turn
@@ -430,6 +431,7 @@ final class Session: ObservableObject {
                 try await Task.sleep(for: .seconds(45))
                 while endpoint.isOpen || endpoint.heardSound(within: .seconds(1), of: .now) {
                     try await Task.sleep(for: .seconds(1))
+                    IdleReport.fired("speech renewal checks")
                 }
                 if listening && !speaking && !Task.isCancelled { startDictation() }
             } catch {
@@ -445,7 +447,11 @@ final class Session: ObservableObject {
         if room.hears(input, after: elapsed) { endpoint.heardSound(at: now) }
         let level = meter.level
         let next = level + (input - level) * (input > level ? 0.48 : 0.16)
-        if abs(next - level) > 0.002 { meter.level = next }
+        IdleReport.fired("level updates")
+        if abs(next - level) > 0.002 {
+            meter.level = next
+            IdleReport.fired("meter changes")
+        }
     }
 
     private func heard(_ words: String, final: Bool) {
@@ -2284,6 +2290,7 @@ final class ModelWaitLine {
 
     /// Writes the line, or returns false once something else has taken the progress line.
     private func tick(elapsed: Duration) -> Bool {
+        IdleReport.fired("model wait line")
         guard let worker, worker.progress == before || worker.progress == shown else { return false }
         guard let line = ModelWait.line(model: model, provider: provider, elapsed: elapsed, listening: listening()) else {
             return true

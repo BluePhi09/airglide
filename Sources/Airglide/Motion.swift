@@ -142,6 +142,7 @@ struct AnimatedFlight: View {
 
     var body: some View {
         TimelineView(.animation(paused: finished || reduce)) { context in
+            let _ = IdleReport.fired("pointer flight")
             let elapsed = finished ? flight.settledElapsed : context.date.timeIntervalSince(flight.start)
             FlightView(flight: flight, elapsed: elapsed)
         }

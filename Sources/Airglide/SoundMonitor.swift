@@ -576,6 +576,7 @@ final class SoundMonitor {
 
     func append(rate: Double, samples: () -> [Float]) {
         guard let active = stream.withLock({ $0 }) else { return }
+        IdleReport.fired("sound analysis buffers")
         let chunk = samples()
         queue.async { [weak active] in active?.analyze(chunk, rate: rate) }
     }

@@ -109,8 +109,11 @@ private struct Annotations: View {
             CoachingOverlayView(store: session.annotations, screen: session.desktop.bounds.size)
                 .allowsHitTesting(false)
                 .task {
+                    IdleReport.running("coaching anchor loop", true)
+                    defer { IdleReport.running("coaching anchor loop", false) }
                     while !Task.isCancelled {
                         do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+                        IdleReport.fired("coaching anchor loop")
                         guard !session.annotations.annotations.isEmpty else { continue }
                         let display = session.desktop
                         let state = Workspace(display)
@@ -160,6 +163,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
             return
         }
         NSApp.setActivationPolicy(.accessory)
+        IdleReport.start()
         guard let screen = NSScreen.main else { return }
         session = Session(desktop: Desktop(screen: screen))
         SetupCheck.launch = { [weak self] in self?.session?.launchModel }
@@ -285,6 +289,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     }
 
     @objc private func updateScreen() {
+        IdleReport.fired("screen changes")
         for worker in session.workers {
             if let side = worker.side, CGDisplayBounds(side.display.id) != side.display.bounds {
                 side.close()

@@ -392,6 +392,7 @@ private struct BubbleZoom: ViewModifier {
 
     func body(content: Content) -> some View {
         TimelineView(.animation(paused: reduce || settled == reply.zoomStart)) { frame in
+            let _ = IdleReport.fired("reply zoom")
             let elapsed = max(0, frame.date.timeIntervalSince(start))
             let zoom = reply.displaySize(at: reply.zoomStart.addingTimeInterval(elapsed)) / reply.style.size
             content.scaleEffect(reduce ? 1 : zoom, anchor: .top)

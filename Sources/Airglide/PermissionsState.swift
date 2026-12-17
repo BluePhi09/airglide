@@ -431,6 +431,7 @@ final class PermissionsCoordinator: ObservableObject {
             refresh()
             while waitingForSettings && !snapshot.accessibility && setupAll && !Task.isCancelled {
                 do { try await Task.sleep(for: pollInterval) } catch { finishSetupAll(); return }
+                IdleReport.fired("permission checks")
                 refresh()
             }
             waitingForSettings = false

@@ -494,6 +494,7 @@ private struct AnimatedMark: View {
 
     var body: some View {
         TimelineView(.animation(paused: reduce)) { timeline in
+            let _ = IdleReport.fired("mark")
             let _ = box.clock.advance(
                 to: timeline.date,
                 state: state,
@@ -508,6 +509,8 @@ private struct AnimatedMark: View {
             )
             .shadow(color: .black.opacity(0.19), radius: 3, y: 2)
         }
+        .onAppear { IdleReport.running("mark", true) }
+        .onDisappear { IdleReport.running("mark", false) }
     }
 }
 
@@ -518,6 +521,7 @@ private struct RestingCursor: View {
 
     var body: some View {
         TimelineView(.animation(paused: reduce || !running)) { tick in
+            let _ = IdleReport.fired("resting pointer")
             let t = tick.date.timeIntervalSinceReferenceDate * 3.2 + phase
             let radius: CGFloat = running && !reduce ? 4 : 0
             Pointer().fill(.black).overlay(Pointer().stroke(.white, lineWidth: 1.6))

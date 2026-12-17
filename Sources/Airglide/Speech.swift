@@ -151,6 +151,7 @@ final class AppleSpeechBackend: SpeechBackend {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
             installed = false
+            IdleReport.running("microphone buffers", false)
         }
         try installAndStartEngine(sounds: sounds, onLevel: onLevel, onConfigurationChange: onConfigurationChange)
     }
@@ -162,6 +163,7 @@ final class AppleSpeechBackend: SpeechBackend {
         if installed {
             input.removeTap(onBus: 0)
             installed = false
+            IdleReport.running("microphone buffers", false)
         }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -184,6 +186,7 @@ final class AppleSpeechBackend: SpeechBackend {
             }
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, inputStream, audioMuted, sounds] buffer, _ in
+            IdleReport.fired("microphone buffers")
             if audioMuted.withLock({ $0 }) {
                 Task { @MainActor in
                     if self?.capture == token { onLevel(0) }
@@ -214,6 +217,7 @@ final class AppleSpeechBackend: SpeechBackend {
             }
         }
         installed = true
+        IdleReport.running("microphone buffers", true)
         engine.prepare()
         do {
             try engine.start()
@@ -234,6 +238,7 @@ final class AppleSpeechBackend: SpeechBackend {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
             installed = false
+            IdleReport.running("microphone buffers", false)
         }
         cancelRecognition()
     }
