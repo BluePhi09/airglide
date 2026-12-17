@@ -3,8 +3,6 @@ import ApplicationServices
 
 /// What made the live index read the front window again.
 enum IndexTrigger: String, Sendable {
-    case launch
-    case attention
     case app
     case window
     case focus
@@ -17,12 +15,17 @@ enum IndexTrigger: String, Sendable {
     case request
 }
 
-/// A text field the index passed: its role, label and place. Its contents are never read.
+/// A text field the index passed: its role, label, place and the words that describe it. Its contents are never read.
 struct IndexedField: Equatable, Sendable {
     var role: String
     var label: String?
     var frame: CGRect
     var enabled: Bool
+    var identifier: String?
+    /// The hint the field shows while it is empty, such as "Search or enter website name".
+    var placeholder: String?
+    var roleDescription: String?
+    var help: String?
 }
 
 /// One control the index holds: what it is and where, how it sits on the page, and the live handle that presses it.
@@ -106,10 +109,8 @@ struct IndexSnapshot: @unchecked Sendable {
         if let ordinal = TargetQuery.parseOrdinalLabel(label) {
             return Self.item(ordinal, in: live)
         }
-        let digit = NativeControl.digit(label)
-        let matches = live.filter { entry in
-            if label.caseInsensitiveCompare(entry.node.name) == .orderedSame { return true }
-            return entry.node.isCalculatorDigit && digit != nil && digit == NativeControl.digit(entry.node.name)
+        let matches = live.filter {
+            NativeControl.labelMatches(label, name: $0.node.name, calculatorButton: $0.node.isCalculatorDigit)
         }
         return matches.count == 1 ? matches[0] : nil
     }
@@ -216,11 +217,11 @@ final class IndexStop: @unchecked Sendable {
     }
 }
 
-/// The front app's focused window, read ahead of time and kept in memory only, so a request that names a control or
-/// needs the control list finds it ready. While Airglide listens or its command field is open, it reads again after
-/// Accessibility says the window changed and a short pause; spoken words always start a read. Nothing runs while nothing
-/// changes, nothing is watched while Airglide is neither listening nor open, and a read older than its limit is never
-/// used. Nothing in it leaves the Mac except what a request would have read and sent anyway.
+/// The front app's focused window, read while a request is being spoken and kept in memory only, so the request finds
+/// its controls ready when the words end. Spoken words start a read; while they go on, a change Accessibility reports
+/// stops the read in flight and, after a short pause, starts another. At any other time nothing is read: while Airglide
+/// listens or its command field is open, changes only mark the last read old, and otherwise nothing is watched. A read
+/// older than its limit is never used. Nothing in it leaves the Mac except what a request would have read and sent anyway.
 @MainActor
 final class LiveIndex {
     /// Settings: Keep the front window ready. Stored as off so that a missing value means on.
@@ -234,10 +235,8 @@ final class LiveIndex {
     private static let calculator = "com.apple.calculator"
 
     struct Pace: Sendable {
-        /// The quiet a change needs before the window is read.
+        /// The quiet a change needs before the window is read again.
         var debounce: Duration = .milliseconds(250)
-        /// The least time between reads that notifications start.
-        var spacing: Duration = .milliseconds(1500)
         /// The oldest read a request may use.
         var maxAge: Duration = .seconds(6)
         /// How long a check made while the words were said stays good.
@@ -257,7 +256,8 @@ final class LiveIndex {
 
     /// Whether the index is switched on. Tests replace it.
     var isOn: @MainActor () -> Bool = { LiveIndex.switchedOn }
-    /// Whether Airglide is listening or its command field is open. Only then does the index watch the front app.
+    /// Whether Airglide is listening or its command field is open. Only then does the index watch the front app, and then
+    /// only to mark its read old.
     var attentive: @MainActor () -> Bool = { false }
     /// The app in front and its bundle.
     var frontApp: @MainActor () -> (pid: pid_t, bundle: String?) = {
@@ -267,6 +267,7 @@ final class LiveIndex {
     /// The display Airglide works on.
     var display: @MainActor () -> CGRect = { .zero }
     /// True while a request's task runs: changes then only mark the index old, and nothing is read for them.
+    /// A request that needs the index reads it itself.
     var busy: @MainActor () -> Bool = { false }
     /// `--index-report` lines. Nil without the option, so no line is even built.
     var report: ((String) -> Void)? = IndexReport.enabled ? { IndexReport.write($0) } : nil
@@ -278,7 +279,6 @@ final class LiveIndex {
     private var reading: (task: Task<IndexSnapshot?, Never>, id: Int, token: Int, began: ContinuousClock.Instant)?
     private var readCount = 0
     private var lastChange: ContinuousClock.Instant?
-    private var lastRead: ContinuousClock.Instant?
     private var prepared: (label: String, generation: Int, verdict: IndexVerdict, at: ContinuousClock.Instant)?
     private var closeWatchEnd: Task<Void, Never>?
     /// When changes inside the window began to be watched, for as long as they are.
@@ -333,7 +333,7 @@ final class LiveIndex {
     var active: Bool { started && isOn() }
 
     /// Listening began or ended, the command field opened or closed, or the setting changed: the index starts or stops
-    /// watching the front app.
+    /// watching the front app. Nothing is read for it.
     func attentionChanged() {
         guard started else { return }
         let wanted = isOn() && attentive()
@@ -342,7 +342,7 @@ final class LiveIndex {
         report?(wanted ? "watching the front app" : "not watching: Airglide is not listening and its field is closed, or the switch is off")
         if wanted {
             watch?.watch(frontApp().pid)
-            changed(.attention)
+            markStale()
         } else {
             watch?.stop()
             stopper.bump()
@@ -356,7 +356,8 @@ final class LiveIndex {
         }
     }
 
-    /// A change to the front window: the read in flight stops, and a new one follows the pause.
+    /// A change to the front window: the last read is old and a read in flight stops. While spoken words go on, a new
+    /// read follows the pause; at any other time nothing is read.
     func changed(_ trigger: IndexTrigger) {
         guard started, isOn() else { return }
         notifications += 1
@@ -364,13 +365,9 @@ final class LiveIndex {
         stopper.bump()
         pending?.cancel()
         pending = nil
-        guard watching, !busy() else { return }
-        var wait = pace.debounce
-        if let lastRead {
-            let spaced = lastRead + pace.spacing - clock()
-            if spaced > wait { wait = spaced }
-        }
+        guard watching, closeSince != nil, !busy() else { return }
         let sleep = self.sleep
+        let wait = pace.debounce
         pending = Task { [weak self] in
             do { try await sleep(wait) } catch { return }
             guard let self, !Task.isCancelled else { return }
@@ -533,7 +530,6 @@ final class LiveIndex {
                         began: ContinuousClock.Instant) -> IndexSnapshot? {
         if reading?.id == id { reading = nil }
         let ended = clock()
-        lastRead = ended
         refreshes += 1
         let ms = TimingRecord.milliseconds(ended - began)
         guard stopper.value == token else {

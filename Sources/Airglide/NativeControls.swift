@@ -98,6 +98,14 @@ struct NativeControl: @unchecked Sendable {
         let depth: Int
     }
 
+    /// Whether a click on this label means a control with this name: the same words with any case, or for Calculator's
+    /// buttons the same digit, so "seven" presses 7. The scan and the live index both ask this.
+    static func labelMatches(_ label: String, name: String, calculatorButton: Bool) -> Bool {
+        if label.caseInsensitiveCompare(name) == .orderedSame { return true }
+        guard calculatorButton, let number = digit(label) else { return false }
+        return number == digit(name)
+    }
+
     // Calculator uses English digit identifiers even when its visible label is numeric.
     static func digit(_ label: String) -> String? {
         let names = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
@@ -656,17 +664,23 @@ struct NativeControl: @unchecked Sendable {
         return (role, [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role))
     }
 
-    /// A text field's role, label and place for the live index. Its value is never asked for.
+    /// A text field's role, label, place and the words that describe it, for the live index: its identifier, the hint it
+    /// shows while empty, its role description and help. Its value is never asked for.
     private static func indexedField(_ node: AXUIElement, role: String, display: CGRect) -> IndexedField? {
         guard let info = attributes(node, [kAXTitleAttribute, kAXDescriptionAttribute, kAXPositionAttribute,
-                                           kAXSizeAttribute, kAXEnabledAttribute]),
+                                           kAXSizeAttribute, kAXEnabledAttribute, kAXIdentifierAttribute,
+                                           kAXPlaceholderValueAttribute, kAXRoleDescriptionAttribute, kAXHelpAttribute]),
               let frame = bounds(position: info[2], size: info[3]),
               display.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
-        let label = [info[0] as? String, info[1] as? String]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-        return IndexedField(role: role, label: label.map { String($0.prefix(64)) }, frame: frame,
-                            enabled: info[4] as? Bool ?? false)
+        func words(_ value: AnyObject) -> String? {
+            guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+                return nil
+            }
+            return String(text.prefix(64))
+        }
+        return IndexedField(role: role, label: words(info[0]) ?? words(info[1]), frame: frame,
+                            enabled: info[4] as? Bool ?? false, identifier: words(info[5]), placeholder: words(info[6]),
+                            roleDescription: words(info[7]), help: words(info[8]))
     }
 
     private static let roles: Set<String> = [
@@ -715,8 +729,8 @@ struct NativeControl: @unchecked Sendable {
                                      attributed: info[6] as? NSAttributedString,
                                      calculatorID: calculator && role == kAXButtonRole ? info[7] as? String : nil),
               name.utf8.count <= 256 else { return nil }
-        if let label, label.caseInsensitiveCompare(name) != .orderedSame {
-            guard calculator, role == kAXButtonRole, let number = digit(label), number == digit(name) else { return nil }
+        if let label, !labelMatches(label, name: name, calculatorButton: calculator && role == kAXButtonRole) {
+            return nil
         }
         var actions: CFArray?
         guard AXUIElementCopyActionNames(node, &actions) == .success,
