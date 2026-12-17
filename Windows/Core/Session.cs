@@ -1993,7 +1993,7 @@ sealed class Session
     }
 
     /// How long a calculation entered in Calculator may take, opening Calculator included.
-    public TimeSpan CalculateLimit { get; set; } = TimeSpan.FromSeconds(10);
+    public TimeSpan CalculateLimit { get; set; } = TimeSpan.FromSeconds(12);
 
     async Task<Step> RunTool(Worker worker, Profile? config, Desktop display, StepOrigin origin, CancellationToken token)
     {

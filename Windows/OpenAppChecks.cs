@@ -194,7 +194,7 @@ static class OpenAppChecks
             }) { IsBackground = true };
             dog.Start();
 
-            long slowest = 0;
+            long slowest = 0, slowestAllowed = long.MaxValue / 2;
             string slowestLine = "";
             var lines = new List<string>();
             for (int round = 0; round < 6; round++)
@@ -217,13 +217,15 @@ static class OpenAppChecks
                     bar.Submit(words, true);
                     await Checks.Until(() => !session.Running || session.Pending != null, 60000);
                     long ms = clock.ElapsedMilliseconds;
+                    // Each request answers within its own limit, with a little room for the bar.
+                    long allowed = (long)(words.Contains("add") ? session.CalculateLimit : session.OpenLimit).TotalMilliseconds + 2000;
                     string reply = session.Pending?.Message ?? session.Current.Error ?? session.Reply?.Text ?? session.Status;
                     if (session.Pending != null) session.DenyReview();
                     string line = $"round {round + 1}{(round >= 4 ? " (tool holds the foreground)" : "")} · {words} · {ms} ms · {reply}" +
                         (behind ? "" : " (the tool was not in front)");
                     lines.Add(line);
                     File.AppendAllText(log, line + "\n");
-                    if (ms > slowest) (slowest, slowestLine) = (ms, line);
+                    if (ms - allowed > slowest - slowestAllowed) (slowest, slowestAllowed, slowestLine) = (ms, allowed, line);
                     await Checks.Until(() => !session.Running, 10000);
                 }
             }
@@ -232,8 +234,8 @@ static class OpenAppChecks
             await harness.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
             string read = File.Exists(result) ? File.ReadAllText(result) : "exit " + harness.ExitCode;
             File.AppendAllText(log, $"longest wait of the interface thread {Interlocked.Read(ref worst)} ms; harness: {read}\n");
-            Checks.Check(slowest < 12000, $"Every Calculator request by speech answers in time while a tool in front reads the bar " +
-                $"(slowest {slowestLine}; harness: {read})");
+            Checks.Check(slowest <= slowestAllowed, $"Every Calculator request by speech answers within its limit while a tool in front reads the bar " +
+                $"(nearest its limit: {slowestLine}; harness: {read})");
             Checks.Check(Interlocked.Read(ref worst) < 1000,
                 $"The interface thread keeps running through the Calculator requests (longest wait {Interlocked.Read(ref worst)} ms)");
         }

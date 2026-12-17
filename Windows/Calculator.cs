@@ -61,9 +61,10 @@ static partial class Calculator
         // The shell starts Calculator on a thread of its own, so the interface never waits on the launch.
         try { await Task.Run(() => Process.Start(new ProcessStartInfo(app) { UseShellExecute = true })?.Dispose(), token); }
         catch (System.ComponentModel.Win32Exception) { return null; }
-        // A first launch can take several seconds before Calculator is in front with its buttons.
+        // A first launch can take several seconds before Calculator is in front with its buttons. Past eight the
+        // answer shows in Airglide's own window, still within the time a calculation is given.
         var launch = Stopwatch.StartNew();
-        while (launch.Elapsed < TimeSpan.FromSeconds(12))
+        while (launch.Elapsed < TimeSpan.FromSeconds(8))
         {
             await Task.Delay(75, token);
             nint window = GetForegroundWindow();
