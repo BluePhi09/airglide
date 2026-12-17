@@ -809,7 +809,10 @@ final class BenchRunner {
                 answered = watcher.reviews.count
                 await Task.yield()
                 if options.decline { session.denyReview() } else { session.approve() }
-                record.ms["answered"] = ((now - start).inSeconds * 10_000).rounded() / 10
+                // The first review's answer, so the review wait pairs with the first review shown.
+                if record.ms["answered"] == nil {
+                    record.ms["answered"] = ((ContinuousClock.now - start).inSeconds * 10_000).rounded() / 10
+                }
             }
             if !submitted {
                 if now >= speechLimit {
@@ -847,10 +850,12 @@ final class BenchRunner {
         if !mic.ready { notes.append("the stand-in recognizer was not started") }
         await mic.sound(0.004, for: .milliseconds(200))
         var last = ContinuousClock.now
+        // Each word is heard while it is spoken, and its partial transcript arrives as the word ends,
+        // so the last transcript change and the end of the voice come together.
         for words in Bench.partials(line) {
+            await mic.sound(0.3, for: options.wordGap)
             mic.partial(words)
             last = .now
-            await mic.sound(0.3, for: options.wordGap)
         }
         // The recognizer's last change comes as the voice stops; the room stays quiet after it.
         quiet?.cancel()
