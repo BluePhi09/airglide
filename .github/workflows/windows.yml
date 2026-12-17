@@ -270,3 +270,47 @@ jobs:
             Windows/checks-*.txt
             Windows/artifacts/**
           if-no-files-found: ignore
+
+  speech:
+    name: Whisper settings on synthetic speech
+    # Work branches only, beside the desktop checks: it downloads Whisper, measures and never decides the result.
+    if: startsWith(github.ref, 'refs/heads/claude/')
+    runs-on: windows-2022
+    timeout-minutes: 30
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: Windows
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore the Whisper download
+        uses: actions/cache@v4
+        with:
+          path: Windows/runtime
+          key: whisper-${{ hashFiles('Windows/Get-Media.ps1') }}
+      - name: Install Whisper with each download's SHA-256 checked
+        run: if (!(Test-Path runtime/whisper-cli.exe)) { ./Get-Media.ps1 -Whisper }
+      - name: Build with checks
+        run: dotnet build Airglide.csproj
+      - name: Decode each phrase Windows reads aloud with each setting
+        run: |
+          $app = "bin\Debug\net8.0-windows\win-x64"
+          Copy-Item runtime "$app\runtime" -Recurse -Force
+          # The flags this whisper-cli really has.
+          Write-Output "WHISPER-HELP-BEGIN"
+          cmd /c "$app\runtime\whisper-cli.exe -h 2>&1"
+          Write-Output "WHISPER-HELP-END"
+          $global:LASTEXITCODE = 0
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          $table = "$PWD\artifacts\speech-table.txt"
+          $run = Start-Process "$app\Airglide.exe" -ArgumentList "--speech-table", $table -PassThru -Wait
+          Write-Output "REPORT-BEGIN speech-table.txt"
+          Get-Content $table
+          Write-Output "REPORT-END"
+          if ($run.ExitCode -ne 0) { throw "The speech table did not finish" }
