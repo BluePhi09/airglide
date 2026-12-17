@@ -69,8 +69,9 @@ jobs:
             dist/Airglide-Mac.dmg
             dist/SHA256SUMS.txt
           if-no-files-found: error
+      # The sweep takes most of the job, so work branches skip it. It runs before anything reaches a release.
       - name: Sweep the pointer over the running app
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.ref_name == 'main' || startsWith(github.ref_name, 'claude/mac-release') || github.event_name != 'push') }}
         run: ./scripts/pointer-sweep.sh dist/pointer-sweep
       - name: Keep the pointer sweep record
         if: always()
