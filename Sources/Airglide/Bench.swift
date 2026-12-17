@@ -666,6 +666,9 @@ final class BenchRunner {
         }
         watchdog.enter("request")
         record.front_before = NSWorkspace.shared.frontmostApplication?.localizedName
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.UserNotificationCenter" {
+            record.setup.append("a system alert is in front")
+        }
         let filesBefore = outputFiles()
         writeCurrent(item)
         Bench.marks?.clear()
