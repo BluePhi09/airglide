@@ -3,7 +3,11 @@ import Combine
 
 @MainActor
 final class VoiceMeter: ObservableObject {
-    @Published var level = 0.0
+    @Published var level = 0.0 {
+        didSet { changedAt = Date() }
+    }
+    /// When the level last changed. The mark shows a change from that moment, even between two of its frames.
+    private(set) var changedAt = Date.distantPast
 }
 
 @MainActor

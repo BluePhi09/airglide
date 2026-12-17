@@ -125,16 +125,24 @@ enum MarkPace: Equatable, Sendable {
     static let calmInterval: Double = 1.0 / 40
     /// Long enough for the sound level and activity to settle before the mark stops drawing.
     static let settleTime: Duration = .seconds(1)
+    /// Below this heard level the meter shows only the room, which bends the mark by less than a fifth of a point.
+    static let quietLevel = 0.05
 
-    static func of(state: MarkState, listening: Bool) -> MarkPace {
-        // The heard sound level bends the mark as fast as the voice changes.
-        if listening { return .everyFrame }
+    static func of(state: MarkState, listening: Bool, level: Double = 0) -> MarkPace {
         switch state {
-        case .idle, .review: return .calm
-        // Without sound the error mark keeps one shape.
-        case .error: return .still
-        case .listening, .working, .retrying, .speaking: return .everyFrame
+        case .working, .retrying, .speaking: return .everyFrame
+        case .idle, .listening, .review, .error:
+            // A voice bends the mark as fast as it changes; the room alone hardly moves it.
+            if listening { return level < quietLevel ? .calm : .everyFrame }
+            // Without sound the error mark keeps one shape.
+            return state == .error ? .still : .calm
         }
+    }
+
+    /// The moment a frame shows. While listening, a change in the heard level shows from the moment it was heard,
+    /// even between two calm frames, so the mark answers a voice as soon as it would at every frame.
+    static func frameDate(_ scheduled: Date, heardAt: Date, listening: Bool) -> Date {
+        listening ? max(scheduled, heardAt) : scheduled
     }
 }
 

@@ -495,12 +495,12 @@ private struct AnimatedMark: View {
     }
 
     var body: some View {
-        let pace = MarkPace.of(state: state, listening: listening)
+        let pace = MarkPace.of(state: state, listening: listening, level: listening ? meter.level : 0)
         TimelineView(.animation(minimumInterval: pace == .everyFrame ? nil : MarkPace.calmInterval,
                                 paused: reduce || (pace == .still && settled))) { timeline in
             let _ = IdleReport.fired("mark")
             let _ = box.clock.advance(
-                to: timeline.date,
+                to: MarkPace.frameDate(timeline.date, heardAt: meter.changedAt, listening: listening),
                 state: state,
                 rawLevel: listening ? meter.level : 0,
                 reduceMotion: reduce

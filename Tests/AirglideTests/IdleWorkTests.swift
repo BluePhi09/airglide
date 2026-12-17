@@ -3,17 +3,53 @@ import XCTest
 
 /// Work that runs while nothing happens: how often the mark draws, and the loop that keeps coaching on its controls.
 final class IdleWorkTests: XCTestCase {
-    func testTheMarkDrawsCalmlyWhileItWaitsAndAtEveryFrameWhileItWorksOrHears() {
+    func testTheMarkDrawsCalmlyWhileItWaitsAndAtEveryFrameWhileItWorks() {
         XCTAssertEqual(MarkPace.of(state: .idle, listening: false), .calm)
         XCTAssertEqual(MarkPace.of(state: .review, listening: false), .calm)
         XCTAssertEqual(MarkPace.of(state: .error, listening: false), .still)
         for state in [MarkState.listening, .working, .retrying, .speaking] {
             XCTAssertEqual(MarkPace.of(state: state, listening: false), .everyFrame, "\(state)")
         }
-        // The heard sound level bends the mark in every state.
-        for state in [MarkState.idle, .review, .error, .listening, .working, .retrying, .speaking] {
-            XCTAssertEqual(MarkPace.of(state: state, listening: true), .everyFrame, "\(state)")
+    }
+
+    func testTheMarkDrawsCalmlyWhileListeningToAQuietRoomAndAtEveryFrameToAVoice() {
+        for state in [MarkState.idle, .listening, .review, .error] {
+            XCTAssertEqual(MarkPace.of(state: state, listening: true, level: 0.02), .calm, "\(state)")
+            XCTAssertEqual(MarkPace.of(state: state, listening: true, level: 0.3), .everyFrame, "\(state)")
         }
+        for state in [MarkState.working, .retrying, .speaking] {
+            XCTAssertEqual(MarkPace.of(state: state, listening: true, level: 0), .everyFrame, "\(state)")
+        }
+    }
+
+    func testAHeardChangeShowsAtOnceBetweenCalmFrames() {
+        let start = Date(timeIntervalSinceReferenceDate: 1000)
+        let heard = start.addingTimeInterval(0.010)
+        XCTAssertEqual(MarkPace.frameDate(start, heardAt: heard, listening: true), heard)
+        XCTAssertEqual(MarkPace.frameDate(start, heardAt: heard, listening: false), start)
+        let next = start.addingTimeInterval(MarkPace.calmInterval)
+        XCTAssertEqual(MarkPace.frameDate(next, heardAt: heard, listening: true), next)
+
+        // Redrawn for the change, the mark bends from the moment the voice was heard; without that moment it would
+        // repeat the last frame's time and wait for the next calm frame.
+        var answered = MarkClock()
+        var waiting = MarkClock()
+        answered.advance(to: start, state: .listening, rawLevel: 0.02, reduceMotion: false)
+        waiting.advance(to: start, state: .listening, rawLevel: 0.02, reduceMotion: false)
+        answered.advance(to: MarkPace.frameDate(start, heardAt: heard, listening: true), state: .listening,
+                         rawLevel: 0.4, reduceMotion: false)
+        waiting.advance(to: start, state: .listening, rawLevel: 0.4, reduceMotion: false)
+        XCTAssertGreaterThan(answered.smoothedLevel, 0.05)
+        XCTAssertEqual(waiting.smoothedLevel, 0.02, accuracy: 1e-12)
+    }
+
+    @MainActor
+    func testTheMeterRemembersWhenItsLevelChanged() {
+        let meter = VoiceMeter()
+        XCTAssertEqual(meter.changedAt, .distantPast)
+        let before = Date()
+        meter.level = 0.3
+        XCTAssertGreaterThanOrEqual(meter.changedAt, before)
     }
 
     func testTheWaitingMarkBreathesAsFastAtTheCalmPaceAsAtEveryFrame() {
