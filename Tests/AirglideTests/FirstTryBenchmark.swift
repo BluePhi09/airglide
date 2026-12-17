@@ -547,6 +547,8 @@ final class FirstTryBenchmark: XCTestCase {
             }
             if let hit { explained.insert(hit) } else { missing.append("no \(drawing.kind) drawn as asked") }
         }
+        // A window with the result needs a step that makes one; doing nothing shows nothing.
+        if let window = expect.window, real.isEmpty { missing.append("nothing decided that could show the \(window)") }
         if let control = expect.pointsAt {
             let hit = run.effects.indices.first { index in
                 guard let target = run.effects[index].pointsAt else { return false }
