@@ -170,7 +170,10 @@ public class PromptCountTests
         string reply = await counter.Say("Chart selected table.");
         Report(counter);
         Assert.Equal("Opened Selected table in Airglide", reply);
-        // The selection is the one the person just asked to use.
+        // The selection is the one the person just asked to use, in any of the ways the grammar reads as the
+        // command, including "chart select a table", which is how Whisper hears it.
+        foreach (string form in new[] { "Chart select a table.", "Chart the selected table.", "Chart selection.", "Chart the selection.", "Chart this table." })
+            Assert.Equal("Opened Selected table in Airglide", await counter.Say(form));
         Assert.Empty(counter.Asked);
     });
 
@@ -273,12 +276,12 @@ public class PromptCountTests
         await counter.Say("Type 42");
         counter.Desktop.Front = "Notepad";
         counter.Desktop.Selected = "Live\t2\nFixture\t44";
-        await counter.Say("Chart select a table.");
+        await counter.Say("Chart select the table.");
         Report(counter);
         Assert.Equal(new[]
         {
             "Click “7” in Calculator", "Click “7” in Calculator", "Insert “42” in Calculator",
-            "Read the selected text and use it locally · Chart select a table."
+            "Read the selected text and use it locally · Chart select the table."
         }, counter.Asked);
         Assert.Equal(new[]
         {

@@ -24,6 +24,8 @@ class Program
         if (Option("--test") is string report) return Checks.Run(app,report);
         // The selection stress check starts copies of itself as other UI Automation clients.
         if (Option("--uia-poller") is string polled) return SelectionImportChecks.Poller(polled);
+        // Work branches measure the Whisper settings on phrases Windows reads aloud.
+        if (Option("--speech-table") is string table) return SpeechTable.Run(table);
 #endif
         // An elevated restart waits here for the instance it replaces.
         using var instance = LivePermissionClient.SingleInstance(Args);

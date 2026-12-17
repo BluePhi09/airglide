@@ -223,6 +223,7 @@ sealed class Session
         this.sounds = sounds ?? new SoundMonitor();
         this.narration = narration ?? new SpeechOutput();
         this.localSpeech = localSpeech ?? new LocalSpeech();
+        this.localSpeech.OnMisheard = Misheard;
         Models = models ?? Preferences.Load();
         RuleStore = new RuleStore(ruleDefaults ?? UserDefaults.Standard);
         Rules = RuleStore.Rules.ToList();
@@ -717,6 +718,13 @@ sealed class Session
         if (normalized is "stop listening" or "停止监听" or "停止聆听") { StopVoice(); return; }
         if (normalized is "stop" or "disconnect" or "停止" or "取消") { Stop(); return; }
         Submit(words, true);
+    }
+
+    // Whisper only repeated itself, even when the words were decoded again. They show on the bar and nothing runs.
+    void Misheard(string words)
+    {
+        heard = new HeardWords(words, Now(), ++Requests);
+        Status = LocalSpeech.SayAgain;
     }
 
     void VoiceError(string message)

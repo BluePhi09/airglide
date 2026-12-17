@@ -40,7 +40,7 @@ public class ReviewLineTests
         // E. Words heard only after a fix for a likely mishearing still ask, and cannot be allowed for longer.
         ("click 7 and Calculator, read as in Calculator", Said("click", "Calculator", "7") with { Chooser = Chooser.PersonAfterFix },
             Ask, "it was heard only after a fix", false),
-        ("chart select a table, read as chart selected table", Said("selection") with { Chooser = Chooser.PersonAfterFix },
+        ("chart select the table, read as chart selected table", Said("selection") with { Chooser = Chooser.PersonAfterFix },
             Ask, "it was heard only after a fix", false),
 
         // A. Airglide's own windows, and files it saves or exports into its own folders.

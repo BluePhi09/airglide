@@ -18,13 +18,16 @@ abstract record ConversationTool
     static readonly Regex chartTable = new(@"^chart select(?:ed)? (?:a |the )?tables?$");
 
     /// A spoken or typed phrase as the exact commands compare it: lowercase, single spaces and no
-    /// closing punctuation, which speech recognition adds. "Chart select a table" is how it often hears the chart import.
+    /// closing punctuation, which speech recognition adds. Other near forms of the chart import, such as
+    /// "chart select the tables", are read as it too, but only after a fix.
     public static string Phrase(string input)
     {
-        string phrase = Regex.Replace(input.Trim().TrimEnd('.', ',', '!', '?', ';', ':', '。', '！', '？').Trim(), @"\s+", " ")
-            .ToLowerInvariant();
-        return chartTable.IsMatch(phrase) ? SelectionImport.Chart.RawValue : phrase;
+        string phrase = Words(input);
+        return chartTable.IsMatch(phrase) && SelectionImport.From(phrase) == null ? SelectionImport.Chart.RawValue : phrase;
     }
+
+    static string Words(string input) =>
+        Regex.Replace(input.Trim().TrimEnd('.', ',', '!', '?', ';', ':', '。', '！', '？').Trim(), @"\s+", " ").ToLowerInvariant();
 
     /// The tool a request asks for, in the order the Mac checks them, or nothing.
     public static ConversationTool? From(string input, Worker current, bool spoken)
@@ -83,9 +86,9 @@ abstract record ConversationTool
         _ => ""
     };
 
-    /// True when a phrase names the chart import only after the fix for how speech recognition often hears it.
-    public static bool Fixed(string input) => Phrase(input) == SelectionImport.Chart.RawValue &&
-        !Regex.IsMatch(input, @"^\s*chart\s+selected\s+table[\s.,!?;:。！？]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// True when a phrase names the chart import only after the fix for how speech recognition often hears it,
+    /// not by one of the forms the grammar reads as the import itself.
+    public static bool Fixed(string input) => Phrase(input) == SelectionImport.Chart.RawValue && SelectionImport.From(Words(input)) == null;
 
     /// Keeps the reply out of model context and synthesized speech.
     public bool LocalOnly => this is History or Recap;

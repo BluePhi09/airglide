@@ -102,9 +102,9 @@ public class CommandRouting
         // A selection that changes while a review is open is never used. Words heard only after the fix for
         // how speech recognition hears the chart import still ask.
         desktop.Selected = "Live\t2\nFixture\t44";
-        session.Submit("Chart select a table.", true);
+        session.Submit("Chart select the table.", true);
         for (int i = 0; i < 100 && session.Pending == null; i++) await Task.Delay(1);
-        Assert.Equal("Read the selected text and use it locally · Chart select a table.", session.Pending?.Message);
+        Assert.Equal("Read the selected text and use it locally · Chart select the table.", session.Pending?.Message);
         desktop.Selected = "Changed\t9";
         session.Approve();
         await session.Current.Finished();

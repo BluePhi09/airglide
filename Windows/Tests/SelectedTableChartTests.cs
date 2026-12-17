@@ -2,9 +2,9 @@ namespace Airglide;
 
 public class SelectedTableChartTests
 {
-    // "Chart select a table" is how speech recognition often hears the chart import. Words heard only after that fix
-    // are reviewed, which leaves a review open in which the window or the selection can change.
-    const string Heard = "Chart select a table";
+    // "Chart select the table" is read as the chart import only after a fix for how speech recognition hears it.
+    // Words heard only after that fix are reviewed, which leaves a review open in which the window or the selection can change.
+    const string Heard = "Chart select the table";
 
     static async Task<Worker> Ask(Session session, string request = "Chart selected table", bool spoken = false)
     {
