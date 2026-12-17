@@ -124,6 +124,13 @@ enum Timings {
         live?.frontSeen(by: by)
     }
 
+    /// With `--early-open`: "open" for a spoken open that later words may join, "joined" for words that joined one,
+    /// "too_late" for words beginning with "and" or "then" that began after the window, with how long after the open
+    /// the words began.
+    static func earlyOpen(_ role: String, gap: Duration? = nil) {
+        answering?.earlyOpen(role, gap: gap)
+    }
+
     /// The current request's reply is on screen, or it finished without one.
     static func replied(_ text: String?) {
         answering?.replied(text)
@@ -411,6 +418,9 @@ struct TimingMarks: Sendable {
     /// The app asked for was seen in front, and what showed it.
     var frontSeen: ContinuousClock.Instant?
     var frontSeenBy: String?
+    /// With `--early-open`, the request's part in it and how long after the open its words began.
+    var earlyOpen: String?
+    var earlyOpenGap: Duration?
     var speechRequested: ContinuousClock.Instant?
     var speechStarted: ContinuousClock.Instant?
     var finished: ContinuousClock.Instant?
@@ -442,7 +452,7 @@ struct TimingLaunch: Sendable {
     /// The launch options of features that are off by default and on for this launch, so a run can be compared
     /// with one without them.
     var options: [String] = []
-    static let optionalFeatures = ["--warm-connection", "--last-step"]
+    static let optionalFeatures = ["--warm-connection", "--last-step", EarlyOpen.option]
 
     static func current() -> TimingLaunch {
         let engine = CommandLine.value("--whisper") == nil ? "apple"
@@ -782,6 +792,13 @@ final class RequestTiming: @unchecked Sendable {
             guard marks.openAsked == nil else { return }
             marks.openAsked = now
             marks.openAppState = appState
+        }
+    }
+
+    func earlyOpen(_ role: String, gap: Duration?) {
+        locked {
+            marks.earlyOpen = role
+            marks.earlyOpenGap = gap
         }
     }
 
@@ -1233,6 +1250,8 @@ struct TimingRecord {
     var firstActionKind: String?
     var openAppState: String?
     var frontSeenBy: String?
+    var earlyOpen: String?
+    var earlyOpenGap: Int?
     var marks: Marks
     var durations: Durations
     /// Each recognizer final of the words, in milliseconds after the first mark, and whether its words changed.
@@ -1308,6 +1327,8 @@ struct TimingRecord {
         firstActionKind = first?.1
         openAppState = m.openAppState
         frontSeenBy = m.frontSeenBy
+        earlyOpen = m.earlyOpen
+        earlyOpenGap = m.earlyOpenGap.map { Self.milliseconds($0) }
         marks = Marks(speechStart: at(m.speechStart), lastWords: at(m.lastWords), lastSound: at(m.lastSound),
                       deadline: at(m.deadline), judgeStart: at(m.judgeStart), judgeEnd: at(m.judgeEnd),
                       endOfSpeech: at(m.endOfSpeech), decodeStart: at(m.decodeStart), decodeEnd: at(m.decodeEnd),
@@ -1385,6 +1406,8 @@ struct TimingRecord {
             ("first_action_kind", .text(firstActionKind)),
             ("open_app_state", .text(openAppState)),
             ("front_seen_by", .text(frontSeenBy)),
+            ("early_open", .text(earlyOpen)),
+            ("early_open_gap_ms", .number(earlyOpenGap)),
             ("marks_ms", .object([
                 ("speech_start", .number(marks.speechStart)),
                 ("last_words", .number(marks.lastWords)),

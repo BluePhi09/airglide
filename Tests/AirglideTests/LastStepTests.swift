@@ -278,7 +278,7 @@ final class LastStepTests: XCTestCase {
         XCTAssertEqual(record["outcome"] as? String, "done")
         XCTAssertEqual(record["reply_characters"] as? Int, "Sent the email".count)
         XCTAssertEqual(record["options"] as? [String], ["--last-step"])
-        XCTAssertEqual(TimingLaunch.optionalFeatures, ["--warm-connection", "--last-step"])
+        XCTAssertEqual(TimingLaunch.optionalFeatures, ["--warm-connection", "--last-step", "--early-open"])
         XCTAssertEqual(TimingLaunch.current().options, [])
     }
 }

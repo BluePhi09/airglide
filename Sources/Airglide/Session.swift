@@ -103,6 +103,20 @@ final class Session: ObservableObject {
     /// The longest a wait for an app to come to the front goes between checks. An app becoming active or the launch
     /// reporting back ends the wait sooner. Tests may lengthen it.
     var frontCheckInterval: Duration = .milliseconds(50)
+    /// `--early-open`: a spoken open runs after the command pause, and words that begin with "and" or "then" heard
+    /// within a second join it as the rest. Off unless the launch asks for it. Tests may turn it on.
+    var earlyOpen = CommandLine.arguments.contains(EarlyOpen.option)
+    /// A spoken open that words beginning with "and" or "then" may still join, and the rest that joined it.
+    private struct OpenInHand {
+        let worker: Worker
+        let generation: UInt64
+        let at: ContinuousClock.Instant
+        let app: String
+        var joined: String?
+    }
+    private var openInHand: OpenInHand?
+    /// When the first words of the request being heard came.
+    private var heardSince: ContinuousClock.Instant?
     private var closeTimes: [UUID: ContinuousClock.Instant] = [:]
     private var closeTasks: [UUID: Task<Void, Never>] = [:]
     /// The assistant that shows the task list, updated in place for each new list.
@@ -420,7 +434,11 @@ final class Session: ObservableObject {
                 try Task.checkCancellation()
                 guard listening && !speaking else { return }
                 try await speech.start(onText: { [weak self] words, final in
-                    guard self?.voiceTurn == turn else { return }
+                    guard self?.voiceTurn == turn else {
+                        // A revision the recognizer sends after its words ran is not used, so a report shows it.
+                        RequestReport.line("words from an ended recognition turn not used: \(RequestReport.words(words)) final \(final)")
+                        return
+                    }
                     self?.heard(words, final: final)
                 }, onLevel: { [weak self] level in
                     guard self?.voiceTurn == turn else { return }
@@ -475,6 +493,7 @@ final class Session: ObservableObject {
         let opening = !endpoint.isOpen
         if opening { AppCatalog.refreshIfStale() }
         guard endpoint.hear(words, at: now, final: final, endsAsSaid: { self.endsAsSaid($0) }) else { return }
+        if opening { heardSince = now }
         // "Stop listening" acts at once, also when said after words that wait for the rest.
         if let stop = [endpoint.text, endpoint.afterHeld].compactMap({ $0 }).first(where: Self.stopsListening) {
             _ = endpoint.finish()
@@ -515,6 +534,11 @@ final class Session: ObservableObject {
         case .drop:
             status = ""
         case .draft(let words):
+            // With --early-open, "and" or "then" alone, as after an open that ran early, is nothing to keep.
+            if earlyOpen && EarlyOpen.isLeadAlone(words) {
+                status = ""
+                return
+            }
             // The words show in the caption too, since the command field is hidden while the bar is folded.
             if draft.isEmpty || draft == voiceDraft {
                 draft = words
@@ -577,7 +601,8 @@ final class Session: ObservableObject {
     /// shorter command pause: the hearing check, showing files, the setup check, a chart restyle that names its kind,
     /// the selected-data phrases such as "chart the selected table", a few whole session commands, and a shortcut
     /// phrase of two words or more that moves, views, copies, undoes or switches tabs. Everything else
-    /// keeps the usual pause: an app to open or switch to ("open Calculator" goes on with "and …"), free text to
+    /// keeps the usual pause: an app to open or switch to ("open Calculator" goes on with "and …") unless the launch
+    /// asks for `--early-open`, free text to
     /// type, write, click or find, any number, a single word ("copy" can take what to copy), and shortcuts that
     /// close, quit, save, paste, cut, delete, press return or tab, since "close the tab" can go on "in Chrome".
     func endsAsSaid(_ input: String) -> Bool {
@@ -585,6 +610,9 @@ final class Session: ObservableObject {
         // More numbers may follow any number: a chart of numbers, a sum, Calculator keys, a time.
         let words = TaskCompleteness.words(prompt)
         guard !words.isEmpty, !words.contains(where: SpokenNumbers.isNumberWord) else { return false }
+        // With --early-open, an app to open or switch to, named outright with nothing after it, runs at the command
+        // pause too: words that begin with "and" or "then" soon after it still join it as its rest.
+        if earlyOpen && EarlyOpen.opensOnly(prompt) { return true }
         if HearingCheck.matches(prompt, parallel: false) || Self.wholeCommands.contains(CommandPhrase.normalized(prompt))
             || SelectionImport(phrase: prompt) != nil { return true }
         if let shortcut = ShortcutRequest(prompt), words.count >= 2 {
@@ -780,6 +808,10 @@ final class Session: ObservableObject {
         RequestReport.line("request \(RequestReport.words(input)) \(spoken ? "spoken" : "typed") fromQueue \(fromQueue) afterOpen \(afterOpen)")
         /// Notes a return before any task begins.
         func early(_ reason: String) { RequestReport.line("return before a task: " + reason) }
+        if earlyOpen, !fromQueue, !afterOpen, assistant == nil, history == nil {
+            if spoken, sourceRule == nil, joinOpenInHand(input) { return }
+            if !spoken { openInHand = nil }
+        }
         let request = Assignment(input)
         var goal = request.prompt
         let owner = assistant ?? selected
@@ -1010,12 +1042,19 @@ final class Session: ObservableObject {
         let timing = Timings.start(input, spoken: spoken, rule: sourceRule != nil, queued: fromQueue, route: Timings.route(
             secondary: placement.secondary, tool: tool, edit: edit != nil, click: click != nil, open: target != nil, locate: locate,
             calculate: direct?.action == .calculate, direct: direct != nil, local: local, native: nativeActions, movie: movieMode))
-        let followUpAt = opening?.rest.map { rest -> Date in
+        if let rest = opening?.rest {
             var request = QueuedRequest(input: rest, spoken: spoken, sourceRule: sourceRule)
             request.afterOpen = true
+            request.restOf = generation
             worker.enqueueNext(request)
             RequestReport.line("queue enqueued next \(RequestReport.words(rest)) after generation \(generation)")
-            return request.queuedAt
+        }
+        // A spoken open with nothing after it may still take a rest that begins with "and" or "then".
+        if earlyOpen, spoken, !fromQueue, !afterOpen, sourceRule == nil, let target, opening?.rest == nil,
+           EarlyOpen.opensOnly(prompt) {
+            openInHand = OpenInHand(worker: worker, generation: generation, at: .now, app: target.name)
+            timing?.earlyOpen("open", gap: nil)
+            RequestReport.line("early open: \(target.name) may take a rest that begins with “and” or “then” for \(TimingRecord.milliseconds(EarlyOpen.window)) ms")
         }
         let config = settings
         let display = desktop
@@ -1024,8 +1063,8 @@ final class Session: ObservableObject {
             // rest goes, and an assistant still marked as running it says so rather than keep its caption.
             var handedOver = false
             defer {
-                if !handedOver, let followUpAt, let rest = worker.queue.first(where: { $0.queuedAt == followUpAt }) {
-                    worker.dropQueued { $0.queuedAt == followUpAt }
+                if !handedOver, let rest = worker.queue.first(where: { $0.restOf == generation }) {
+                    worker.dropQueued { $0.restOf == generation }
                     let stopped = !worker.isCurrent(generation: generation) || worker.status == .cancelled
                     RequestReport.line("queue dropped \(RequestReport.words(rest.input)) task ended without its reply")
                     status = Self.droppedLine(rest, stopped: stopped)
@@ -1120,8 +1159,8 @@ final class Session: ObservableObject {
             } catch {
                 // The rest of "open Calculator and …" waits on the app, so it goes when the app does not open,
                 // and the status line says so.
-                let rest = followUpAt.flatMap { at in worker.queue.first { $0.queuedAt == at } }
-                if let followUpAt { worker.dropQueued { $0.queuedAt == followUpAt } }
+                let rest = worker.queue.first { $0.restOf == generation }
+                worker.dropQueued { $0.restOf == generation }
                 if let rest { RequestReport.line("queue dropped \(RequestReport.words(rest.input)) after an error") }
                 // A task the person stopped, or one a newer task replaced, has ended already. Any other ending, a
                 // cancellation included, says why, so nothing is left showing as running.
@@ -1141,6 +1180,62 @@ final class Session: ObservableObject {
                 taskEnded(worker)
             }
         }
+    }
+
+    /// With `--early-open`, words that begin with "and" or "then" and come within a second of a spoken open join it as
+    /// the rest of the request: they wait until the app is in front, and go when the open does not finish, as the rest
+    /// of "open Calculator and add 2 and 2" does. Any other words end the chance to join, and run on their own. True
+    /// when the words were taken here.
+    private func joinOpenInHand(_ input: String) -> Bool {
+        guard let open = openInHand else { return false }
+        guard let words = EarlyOpen.rest(of: input) else {
+            openInHand = nil
+            return false
+        }
+        let gap = max(.zero, (heardSince ?? .now) - open.at)
+        let after = "\(TimingRecord.milliseconds(gap)) ms after the open of \(open.app)"
+        if let joined = open.joined {
+            // The same rest again, as when the recognizer writes it once more, waits nowhere twice.
+            guard !Self.sameWords(words, joined) else {
+                RequestReport.line("return before a task: repeat of the rest that joined the open")
+                return true
+            }
+            openInHand = nil
+            return false
+        }
+        guard gap <= EarlyOpen.window else {
+            Timings.earlyOpen("too_late", gap: gap)
+            RequestReport.line("early open: \(RequestReport.words(input)) began \(after), too late to join")
+            openInHand = nil
+            return false
+        }
+        openInHand?.joined = words
+        Timings.earlyOpen("joined", gap: gap)
+        RequestReport.line("early open: \(RequestReport.words(words)) joins as the rest, \(after)")
+        // "And stop" stops, and the other session commands act as themselves.
+        if Self.stopsListening(words) {
+            stopVoice()
+            return true
+        }
+        if handleSessionCommand(words, spoken: true) { return true }
+        let rest = AppTarget.restAfterOpen(words)
+        let worker = open.worker
+        let opened = workers.contains { $0 === worker } && worker.isCurrent(generation: open.generation)
+        if opened && worker.running {
+            var request = QueuedRequest(input: rest, spoken: true)
+            request.afterOpen = true
+            request.restOf = open.generation
+            worker.enqueueNext(request)
+            RequestReport.line("queue enqueued next \(RequestReport.words(rest)) after generation \(open.generation)")
+        } else if opened && worker.status == .completed {
+            runRequest(rest, spoken: true, on: worker, afterOpen: true)
+        } else {
+            // The open was stopped, failed or replaced, so its rest goes too.
+            let stopped = !opened || worker.status == .cancelled
+            RequestReport.line("queue dropped \(RequestReport.words(rest)) the open it joined did not finish")
+            status = Self.droppedLine(QueuedRequest(input: rest, spoken: true), stopped: stopped)
+        }
+        return true
     }
 
     static let stoppedEarly = "Stopped before it finished. Try again."

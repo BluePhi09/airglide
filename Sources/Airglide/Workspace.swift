@@ -171,10 +171,15 @@ struct AppTarget: Equatable {
     static func leadingOpen(_ prompt: String, catalog: AppCatalog? = nil) -> (target: AppTarget, open: String, rest: String)? {
         guard let step = AppPromptParser.leadingOpen(prompt),
               case let .resolved(target, kind) = resolveResult(step.open, catalog: catalog), kind != .tokenPrefix else { return nil }
-        if case let .resolved(_, next) = resolveResult("open " + step.rest, catalog: catalog), next != .tokenPrefix {
-            return (target, step.open, "open " + step.rest)
+        return (target, step.open, restAfterOpen(step.rest, catalog: catalog))
+    }
+
+    /// The rest of a request that opens an app first, as it runs: a second app named alone, as in "and Mail", opens.
+    static func restAfterOpen(_ rest: String, catalog: AppCatalog? = nil) -> String {
+        if case let .resolved(_, next) = resolveResult("open " + rest, catalog: catalog), next != .tokenPrefix {
+            return "open " + rest
         }
-        return (target, step.open, step.rest)
+        return rest
     }
 
     func open(display: Desktop) async throws -> NSRunningApplication {

@@ -55,6 +55,8 @@ struct QueuedRequest {
     var queuedAt = Date()
     /// The rest of "open Calculator and add 2 and 2". It names a new app only when one matches outright.
     var afterOpen = false
+    /// The task whose open this rest waits on. The rest goes when that task ends without opening the app.
+    var restOf: UInt64?
     /// The request's timing record while it waits, when Airglide runs with --timings.
     var timing = Timings.queued()
 
