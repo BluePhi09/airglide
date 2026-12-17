@@ -1,0 +1,59 @@
+Requests the app sent to a model stand-in, recorded on a GitHub macOS runner (a CI machine, nothing personal on screen).
+Provider OpenAI compatible, screen context and actions on. The stand-in answered with hand-written ideal replies
+(scripts/bench/ideal-replies.json), so multi-step requests have their later calls too. Not a real model's replies.
+Recorded in run 50004024596 (https://github.com/castor639/airglide/actions/runs/50004024596), job macos-15, macOS 15.8.3 (24H241), Apple M1 (Virtual), 3 cores, display 1024x768.
+The app commit 1707f33 is f47f7db's app with the benchmark mode added; the mode does not change what the app sends.
+The display size above was measured by the app on the same run; the captured.display field in each file says unknown because the runner did not report it.
+One file per model call the app made while the canonical line of each entry of scripts/bench/requests.json was said once, with the entry's set-up applied first.
+Entries the app decided on the Mac made no model call and have no file. The five Google Chrome entries (switch-to-chrome, click-new-tab-button, close-chrome-tab, open-new-tab, next-tab) were left out: starting Chrome from the app blocked every later app launch on these runners.
+Checked by eye: every screenshot shows only the runner's desktop and the benchmark's own files and pages; the only account name is the CI account in a file address; no request header, key or token is recorded; the only e-mail address is alex@example.com from the request list.
+
+file | request id | call | provider | app commit | OS | display | screenshot | screenshot size
+calculator-add.1.json | calculator-add | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-add.1.jpg | 1024x768
+calculator-add.2.json | calculator-add | 2 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-add.2.jpg | 1024x768
+calculator-add.3.json | calculator-add | 3 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-add.3.jpg | 1024x768
+calculator-add.4.json | calculator-add | 4 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-add.4.jpg | 1024x768
+calculator-add.5.json | calculator-add | 5 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-add.5.jpg | 1024x768
+calculator-press-789.1.json | calculator-press-789 | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-press-789.1.jpg | 1024x768
+calculator-press-789.2.json | calculator-press-789 | 2 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-press-789.2.jpg | 1024x768
+calculator-press-789.3.json | calculator-press-789 | 3 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-press-789.3.jpg | 1024x768
+calculator-press-789.4.json | calculator-press-789 | 4 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | calculator-press-789.4.jpg | 1024x768
+capital-of-australia.1.json | capital-of-australia | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | capital-of-australia.1.jpg | 1024x768
+chart-selected-table.1.json | chart-selected-table | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | chart-selected-table.1.jpg | 1024x768
+close-tab.1.json | close-tab | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | close-tab.1.jpg | 1024x768
+close-window.1.json | close-window | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | close-window.1.jpg | 1024x768
+copy.1.json | copy | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | copy.1.jpg | 1024x768
+cut.1.json | cut | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | cut.1.jpg | 1024x768
+diagram-topic-actions.1.json | diagram-topic-actions | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | diagram-topic-actions.1.jpg | 1024x768
+diagram-topic-audio.1.json | diagram-topic-audio | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | diagram-topic-audio.1.jpg | 1024x768
+diagram-topic-review.1.json | diagram-topic-review | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | diagram-topic-review.1.jpg | 1024x768
+diagram-topic.1.json | diagram-topic | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | diagram-topic.1.jpg | 1024x768
+email-chart.1.json | email-chart | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | email-chart.1.jpg | 1024x768
+find-on-page.1.json | find-on-page | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | find-on-page.1.jpg | 1024x768
+format-see.1.json | format-see | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | format-see.1.jpg | 1024x768
+go-back.1.json | go-back | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | go-back.1.jpg | 1024x768
+go-back.2.json | go-back | 2 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | go-back.2.jpg | 1024x768
+move-mouse.1.json | move-mouse | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | move-mouse.1.jpg | 1024x768
+multiply.1.json | multiply | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | multiply.1.jpg | 1024x768
+new-window.1.json | new-window | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | new-window.1.jpg | 1024x768
+paste.1.json | paste | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | paste.1.jpg | 1024x768
+press-escape.1.json | press-escape | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | press-escape.1.jpg | 1024x768
+press-return.1.json | press-return | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | press-return.1.jpg | 1024x768
+preview-email-draft.1.json | preview-email-draft | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | preview-email-draft.1.jpg | 1024x768
+quit-safari.1.json | quit-safari | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | quit-safari.1.jpg | 1024x768
+redo.1.json | redo | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | redo.1.jpg | 1024x768
+reload-page.1.json | reload-page | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | reload-page.1.jpg | 1024x768
+reply-bigger.1.json | reply-bigger | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | reply-bigger.1.jpg | 1024x768
+reply-clear.1.json | reply-clear | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | reply-clear.1.jpg | 1024x768
+safari-new-tab.1.json | safari-new-tab | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | safari-new-tab.1.jpg | 1024x768
+save-document.1.json | save-document | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | save-document.1.jpg | 1024x768
+scroll-down.1.json | scroll-down | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | scroll-down.1.jpg | 1024x768
+scroll-up.1.json | scroll-up | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | scroll-up.1.jpg | 1024x768
+scroll-up.2.json | scroll-up | 2 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | scroll-up.2.jpg | 1024x768
+select-all.1.json | select-all | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | select-all.1.jpg | 1024x768
+spoken-bar-chart.1.json | spoken-bar-chart | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | spoken-bar-chart.1.jpg | 1024x768
+undo.1.json | undo | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | undo.1.jpg | 1024x768
+web-search.1.json | web-search | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | web-search.1.jpg | 1024x768
+whats-on-screen.1.json | whats-on-screen | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | whats-on-screen.1.jpg | 1024x768
+where-save-button.1.json | where-save-button | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | where-save-button.1.jpg | 1024x768
+zoom-in.1.json | zoom-in | 1 | chat | 1707f33 | macOS 15.8.3 (24H241) | 1024x768 | zoom-in.1.jpg | 1024x768
