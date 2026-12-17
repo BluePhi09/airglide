@@ -24,6 +24,8 @@ class Program
         if (Option("--test") is string report) return Checks.Run(app,report);
         // The selection stress check starts copies of itself as other UI Automation clients.
         if (Option("--uia-poller") is string polled) return SelectionImportChecks.Poller(polled);
+        // The speech loop check starts a copy as a tool in front that reads Airglide's bar.
+        if (Option("--uia-harness") is string harness) return OpenAppChecks.Harness(app,harness);
 #endif
         // An elevated restart waits here for the instance it replaces.
         using var instance = LivePermissionClient.SingleInstance(Args);

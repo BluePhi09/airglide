@@ -331,7 +331,7 @@ static class SelectionImportChecks
         return $"{calls} reads in {rounds} polls, {refused} refused, {heard} events, {listening}";
     }
 
-    static int PollOnce(NativeAutomation.IUIAutomation ui, NativeAutomation.IUIAutomationCondition all, nint window, ref int refused)
+    internal static int PollOnce(NativeAutomation.IUIAutomation ui, NativeAutomation.IUIAutomationCondition all, nint window, ref int refused)
     {
         int calls = 0;
         NativeAutomation.IUIAutomationElementArray? found;
