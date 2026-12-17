@@ -110,6 +110,7 @@ struct Client {
         try Task.checkCancellation()
         let data: Data
         let response: URLResponse
+        Bench.modelSent()
         do {
             (data, response) = try await session.data(for: request)
         } catch {
@@ -117,6 +118,7 @@ struct Client {
             let outcome = ProviderLimitParser.classify(error: error, provider: settings.provider)
             throw ProviderLimitParser.userIssue(from: outcome) ?? error
         }
+        Bench.modelReceived()
         guard let response = response as? HTTPURLResponse else { throw UserIssue("No HTTP response.") }
         if let onUsage {
             try Task.checkCancellation()
