@@ -426,6 +426,7 @@ static class SessionDesktopChecks
     [DllImport("user32")] static extern bool ShowWindow(nint window,int command);
     [DllImport("user32")] static extern bool MoveWindow(nint window,int x,int y,int width,int height,bool repaint);
     [DllImport("user32")] static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32")] static extern nint GetForegroundWindow();
     const int WM_SETTEXT = 0x000C, EM_SETSEL = 0x00B1;
 
     static HashSet<int> Notepads() => Process.GetProcessesByName("notepad").Select(app => app.Id).ToHashSet();
@@ -538,6 +539,19 @@ static class SessionDesktopChecks
         catch (System.ComponentModel.Win32Exception) { return null; }
     }
 
+    // A button with this name that UI Automation reports on screen in the window.
+    static bool Visible(nint window, string name)
+    {
+        try
+        {
+            var button = System.Windows.Automation.AutomationElement.FromHandle(window).FindFirst(System.Windows.Automation.TreeScope.Descendants,
+                new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.NameProperty, name));
+            return button != null && !button.Current.IsOffscreen && button.Current.BoundingRectangle is { IsEmpty: false, Width: > 1 };
+        }
+        catch (Exception e) when (e is System.Windows.Automation.ElementNotAvailableException or InvalidOperationException or
+            COMException or ArgumentException) { return false; }
+    }
+
     [Check]
     static async Task NamedControlsArePointedToAndPressedInAnotherApp()
     {
@@ -556,8 +570,15 @@ static class SessionDesktopChecks
                 Checks.Skip("No fixture window from another process opened here");
                 return;
             }
-            SetForegroundWindow(window);
-            await Task.Delay(600);
+            // The fixture is in front and UI Automation sees its Details button before the bar opens over it.
+            bool front = false, shown = false;
+            for (var wait = Stopwatch.StartNew(); !(front && shown) && wait.ElapsedMilliseconds < 15000; await Task.Delay(100))
+            {
+                front = GetForegroundWindow() == window || AppWindows.Focus(window) && GetForegroundWindow() == window;
+                shown = await Task.Run(() => Visible(window, "Details")).WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            Checks.Check(front && shown, $"The fixture window is in front with its Details button showing (in front: {front}, button: {shown}, " +
+                $"front window: “{AppWindows.Title(GetForegroundWindow())}”)");
             var session = bar.Session;
             bar.Open();
             await Checks.Until(() => bar.IsActive);

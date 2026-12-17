@@ -286,14 +286,18 @@ static class SelectionImportChecks
 
     /// Reads the trees of some windows the way a screen reader does, through the native client with
     /// event handlers of its own, from three threads until it is told to stop. Gives the number of reads,
-    /// of rounds over the windows and of calls the apps refused, and the events heard.
-    internal static string Poll(nint[] windows, Func<bool> running, Action? started = null)
+    /// of polls of one window and of calls the apps refused, and the events heard. Each step on the way is
+    /// reported as it is reached: "connected", "listening", and "polled" with the polls so far once every
+    /// window has been read through once.
+    internal static string Poll(nint[] windows, Func<bool> running, Action<string>? reached = null)
     {
-        int calls = 0, rounds = 0, refused = 0, heard = 0;
+        int calls = 0, rounds = 0, refused = 0, heard = 0, unread = windows.Length;
+        var read = new int[windows.Length];
         string listening = "";
         var host = new Thread(() =>
         {
             var ui = (NativeAutomation.IUIAutomation)new NativeAutomation.CUIAutomation();
+            reached?.Invoke("connected");
             var listener = new Listener();
             try
             {
@@ -304,14 +308,16 @@ static class SelectionImportChecks
                 listening = "listening";
             }
             catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException) { listening = "not listening: " + e.Message; }
+            reached?.Invoke("listening");
             var pollers = Enumerable.Range(0, 3).Select(_ => new Thread(() =>
             {
                 var all = ui.CreateTrueCondition();
                 while (running())
-                    foreach (nint window in windows)
+                    for (int i = 0; i < windows.Length; i++)
                     {
-                        Interlocked.Add(ref calls, PollOnce(ui, all, window, ref refused));
-                        if (Interlocked.Increment(ref rounds) == 1) started?.Invoke();
+                        Interlocked.Add(ref calls, PollOnce(ui, all, windows[i], ref refused));
+                        int polls = Interlocked.Increment(ref rounds);
+                        if (Interlocked.Exchange(ref read[i], 1) == 0 && Interlocked.Decrement(ref unread) == 0) reached?.Invoke("polled " + polls);
                     }
             }) { IsBackground = true }).ToList();
             foreach (var poller in pollers) { poller.SetApartmentState(ApartmentState.MTA); poller.Start(); }
@@ -322,7 +328,7 @@ static class SelectionImportChecks
         host.SetApartmentState(ApartmentState.MTA);
         host.Start();
         host.Join();
-        return $"{calls} reads in {rounds} rounds, {refused} refused, {heard} events, {listening}";
+        return $"{calls} reads in {rounds} polls, {refused} refused, {heard} events, {listening}";
     }
 
     static int PollOnce(NativeAutomation.IUIAutomation ui, NativeAutomation.IUIAutomationCondition all, nint window, ref int refused)
@@ -367,10 +373,10 @@ static class SelectionImportChecks
     }
 
     // The same reads through the managed client, as Airglide's own control discovery makes them.
-    static int PollManaged(nint[] windows, Func<bool> running)
+    static int PollManaged(nint[] windows, Func<bool> running, Action polled)
     {
         int calls = 0;
-        while (running())
+        for (; running(); polled())
             foreach (nint window in windows)
                 try
                 {
@@ -403,22 +409,58 @@ static class SelectionImportChecks
     }
 
     /// The second process of the stress check, started with --uia-poller: polls the windows given after
-    /// the flag until a stop file appears, then writes how many reads and events it had.
+    /// the flag until a stop file appears, then writes how many reads and events it had. Each step it reaches
+    /// leaves a file of its own beside the result, holding the milliseconds since the process started.
     internal static int Poller(string result)
     {
         var args = Environment.GetCommandLineArgs();
         int at = Array.IndexOf(args, "--uia-poller");
         string stop = args[at + 2];
         nint[] windows = args.Skip(at + 3).Select(item => (nint)long.Parse(item, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var began = Process.GetCurrentProcess().StartTime;
+        void Reached(string step)
+        {
+            try
+            {
+                File.WriteAllText(result + "." + step.Split(' ')[0],
+                    $"{(long)(DateTime.Now - began).TotalMilliseconds} {(step.Contains(' ') ? step[(step.IndexOf(' ') + 1)..] : "")}".Trim());
+            }
+            catch (IOException) { }
+        }
+        Reached("running");
         var clock = Stopwatch.StartNew();
-        File.WriteAllText(result, Poll(windows, () => !File.Exists(stop) && clock.Elapsed < TimeSpan.FromSeconds(150),
-            () => File.WriteAllText(result + ".started", "")));
+        File.WriteAllText(result, Poll(windows, () => !File.Exists(stop) && clock.Elapsed < TimeSpan.FromSeconds(150), Reached));
         return 0;
+    }
+
+    static readonly string[] steps = { "running", "connected", "listening", "polled" };
+
+    // How far one poller process has come, from the files it leaves: "polled after 2140 ms", or "listening
+    // after 900 ms, then nothing" when it stopped on the way, and how it ended if it has.
+    static string Progress(Process process, string result)
+    {
+        string? last = null, at = "";
+        foreach (string step in steps)
+            if (File.Exists(result + "." + step))
+            {
+                last = step;
+                try { at = File.ReadAllText(result + "." + step).Split(' ')[0]; } catch (IOException) { }
+            }
+        string reached = last == null ? "no step reported" : $"{last} after {at} ms" + (last == "polled" ? "" : ", then nothing");
+        return process.HasExited ? $"{reached}, exited with {process.ExitCode}" : reached;
+    }
+
+    static int PolledAt(string result)
+    {
+        try { return int.Parse(File.ReadAllText(result + ".polled").Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture); }
+        catch (Exception e) when (e is IOException or FormatException or IndexOutOfRangeException) { return int.MaxValue; }
     }
 
     /// Reads selections from a table in Airglide and from Notepad hundreds of times while another
     /// UI Automation client polls the same windows from threads here and from two other processes.
     /// A list above the table changes all the time, so elements come and go under every reader.
+    /// The reads start once every other client has read each window through once, however long the
+    /// other processes take to start on a busy machine.
     [Check]
     static async Task SelectionReadsHoldUpWhileAnotherClientPolls()
     {
@@ -449,7 +491,6 @@ static class SelectionImportChecks
             window.Show();
             await Task.Delay(300);
             grid.SelectAll();
-            churn.Start();
             var targets = new List<nint> { new System.Windows.Interop.WindowInteropHelper(window).Handle };
             var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe"));
             start.ArgumentList.Add(file);
@@ -464,20 +505,33 @@ static class SelectionImportChecks
             else Checks.Skip("Notepad did not open with its text exposed here, so only Airglide's table is read under load");
             nint[] windows = targets.ToArray();
 
+            // The other processes start first, so nothing else loads the windows while they start, connect
+            // and read each window once. Each reports every step, so a poller that stops on the way is named.
             for (int i = 0; i < 2; i++)
             {
                 var poll = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
-                string result = Path.Combine(folder, $"poller-{i}.txt");
+                string result = Path.Combine(folder, $"poller-{i + 1}.txt");
                 foreach (string argument in new[] { "--uia-poller", result, stop }.Concat(windows.Select(item => ((long)item).ToString())))
                     poll.ArgumentList.Add(argument);
                 pollers.Add((Process.Start(poll)!, result));
             }
-            var polling = new TaskCompletionSource();
-            var inside = Task.Run(() => Poll(windows, () => Volatile.Read(ref running), () => polling.TrySetResult()));
-            var managed = Task.Run(() => PollManaged(windows, () => Volatile.Read(ref running)));
-            // The reads start once every other client has read the windows once.
-            bool started = await Checks.Until(() => polling.Task.IsCompleted && pollers.All(item => File.Exists(item.Result + ".started")), 30_000);
-            Checks.Check(started, "The other UI Automation clients are polling before the reads start");
+            bool Polling((Process Process, string Result) item) => File.Exists(item.Result + ".polled");
+            await Checks.Until(() => pollers.All(Polling) || pollers.Any(item => item.Process.HasExited && !Polling(item)), 60_000);
+            string started = string.Join("; ", pollers.Select((item, i) => $"poller {i + 1}: {Progress(item.Process, item.Result)}"));
+            Checks.Check(pollers.All(Polling), $"Two other processes read every window once before the reads start ({started})");
+
+            churn.Start();
+            string insideStep = "no step reported", insidePolledAt = "";
+            var managedPolled = new TaskCompletionSource();
+            var inside = Task.Run(() => Poll(windows, () => Volatile.Read(ref running), step =>
+            {
+                insideStep = step;
+                if (step.StartsWith("polled ")) insidePolledAt = step[7..];
+            }));
+            var managed = Task.Run(() => PollManaged(windows, () => Volatile.Read(ref running), () => managedPolled.TrySetResult()));
+            await Checks.Until(() => insidePolledAt.Length > 0 && managedPolled.Task.IsCompleted, 30_000);
+            Checks.Check(insidePolledAt.Length > 0 && managedPolled.Task.IsCompleted, "Two threads here read every window once before the reads start " +
+                $"(native: {insideStep}, managed: {(managedPolled.Task.IsCompleted ? "polled" : "no pass finished")})");
 
             // The interface thread keeps its timer ticking while the reads wait.
             var ticks = Stopwatch.StartNew();
@@ -516,16 +570,18 @@ static class SelectionImportChecks
             }
             string summary = $"{reads} reads of {windows.Length} windows in {seconds:0.0} s, slowest {slowest} ms, " +
                 $"longest pause of the interface thread {gap} ms, {changes} changes to the list; polls here: native {insidePolls}, " +
-                $"managed {managedCalls} reads; other processes: {string.Join("; ", outside)}";
+                $"managed {managedCalls} reads; other processes: {string.Join("; ", outside)}; before the reads: {started}";
             string artifacts = Path.Combine(Environment.CurrentDirectory, "artifacts");
             Directory.CreateDirectory(artifacts);
             File.AppendAllText(Path.Combine(artifacts, "selection-under-load.txt"), summary + "\n");
             Checks.Check(wrong == 0 && reads >= 200, "Every selection read is right while other clients poll the same windows: " + summary +
                 (wrong == 0 ? "" : $"; {wrong} wrong, first: {first}"));
             Checks.Check(slowest < 3000, $"No selection read waits for the time limit while other clients poll ({slowest} ms)");
-            static bool Polled(string polls) => int.TryParse(polls.Split(' ')[0], out int reads) && reads > 0;
-            Checks.Check(Polled(insidePolls) && managedCalls > 0 && outside.All(Polled),
-                "Two other processes and four threads here polled the same windows the whole time and exited cleanly");
+            // Each poller runs until the stop file once the reads end, and has more polls then than when it first reported.
+            static int Polls(string polls) => polls.Split(' ') is [_, _, _, var count, ..] && int.TryParse(count, out int n) ? n : 0;
+            Checks.Check(Polls(insidePolls) > int.Parse(insidePolledAt, System.Globalization.CultureInfo.InvariantCulture) && managedCalls > 0 &&
+                outside.Select((polls, i) => Polls(polls) > PolledAt(pollers[i].Result)).All(more => more),
+                "Two other processes and four threads here kept polling the same windows until the reads ended and exited cleanly");
         }
         finally
         {

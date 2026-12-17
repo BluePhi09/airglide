@@ -1116,8 +1116,11 @@ static class AppTargetingChecks
                     new Workspace(desktop).Front == first.Handle.Pid,
                     "The bar's app route reuses the open window and marks it");
                 var handle = await target.Open(desktop, limit.Token);
+                nint shown = AppWindows.Foreground;
                 Checks.Check(handle.Pid == first.Handle.Pid && handle.IsActive && handle.IsFinishedLaunching,
-                    "Opening an app returns its running process");
+                    "Opening an app returns its running process" + (handle.Pid == first.Handle.Pid && handle.IsActive && handle.IsFinishedLaunching ? ""
+                        : $" (process {handle.Pid} of {first.Handle.Pid}, active {handle.IsActive}, launched {handle.IsFinishedLaunching}, " +
+                          $"in front now: “{AppWindows.Title(shown)}” of process {AppWindows.OwnerPid(shown)})"));
             }
             finally { desktop.Clear(); }
         }
