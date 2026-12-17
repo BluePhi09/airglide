@@ -1140,6 +1140,120 @@ final class ActionExecutionTests: XCTestCase {
                                  "Sent ⌘L to Safari. Couldn’t check whether the address bar took the keyboard."])
     }
 
+    func testEachShortcutSaysItDidNotHappenOnlyWhereAReadingCanProveIt() {
+        func judge(_ effect: ShortcutEffect, _ before: WindowShape, _ after: WindowShape?) -> String {
+            switch effect.judge(from: before, to: after) {
+            case .happened: return "happened"
+            case .didNotHappen: return "did not happen"
+            case .cannotTell: return "cannot tell"
+            }
+        }
+        // Safari opened again on a restored Start Page, its tabs not counted.
+        let start = WindowShape(windows: 2, title: "Start Page", tabs: nil, tabsMissing: "the tab bar gave no tabs to count")
+        let two = WindowShape(windows: 2, title: "Start Page", tabs: 2, selectedTab: 1)
+        let three = WindowShape(windows: 2, title: "Start Page", tabs: 3, selectedTab: 2)
+        let lone = WindowShape(windows: 1, title: "Long page", tabs: nil, noTabBar: true)
+
+        // A new tab. One opened from a Start Page is titled Start Page too: same title, same windows and the tabs
+        // uncounted cannot tell.
+        XCTAssertEqual(judge(.newTab, start, start), "cannot tell")
+        XCTAssertEqual(judge(.newTab, two, three), "happened", "tabs 2 to 3 with the same title")
+        XCTAssertEqual(judge(.newTab, two, two), "did not happen")
+        XCTAssertEqual(judge(.newTab, two, start), "cannot tell")
+        XCTAssertEqual(judge(.newTab, start, WindowShape(windows: 3, title: "Start Page", tabs: nil)), "happened")
+        XCTAssertEqual(judge(.newTab, WindowShape(windows: 1, title: "Long page", tabs: nil),
+                             WindowShape(windows: 1, title: "Start Page", tabs: nil)), "happened")
+        XCTAssertEqual(judge(.newTab, lone, WindowShape(windows: 1, title: "Long page", tabs: 2)), "happened")
+        XCTAssertEqual(judge(.newTab, lone, lone), "cannot tell", "no tab bar both times proves nothing")
+        XCTAssertEqual(judge(.newTab, two, nil), "cannot tell")
+
+        // A closed tab or window.
+        XCTAssertEqual(judge(.closed, three, two), "happened")
+        XCTAssertEqual(judge(.closed, two, WindowShape(windows: 2, title: "Start Page", tabs: nil, noTabBar: true)), "happened")
+        XCTAssertEqual(judge(.closed, two, WindowShape(windows: 1, title: "Start Page", tabs: nil)), "happened")
+        XCTAssertEqual(judge(.closed, two, two), "did not happen")
+        XCTAssertEqual(judge(.closed, start, start), "cannot tell")
+        XCTAssertEqual(judge(.closed, lone, lone), "cannot tell")
+        XCTAssertEqual(judge(.closed, two, nil), "cannot tell")
+
+        // The next or previous tab: another tab in front with the same title counts, by its place.
+        XCTAssertEqual(judge(.otherTab, three, WindowShape(windows: 2, title: "Start Page", tabs: 3, selectedTab: 0)), "happened")
+        XCTAssertEqual(judge(.otherTab, two, WindowShape(windows: 2, title: "Apple", tabs: 2)), "happened")
+        XCTAssertEqual(judge(.otherTab, three, three), "did not happen")
+        XCTAssertEqual(judge(.otherTab, WindowShape(windows: 1, title: "A", tabs: 1), WindowShape(windows: 1, title: "A", tabs: 1)),
+                       "did not happen")
+        XCTAssertEqual(judge(.otherTab, start, start), "cannot tell")
+        XCTAssertEqual(judge(.otherTab, two, WindowShape(windows: 2, title: "Start Page", tabs: 2)), "cannot tell")
+
+        // A new window: the window count is always read with the windows, so it can prove nothing opened.
+        XCTAssertEqual(judge(.newWindow, start, WindowShape(windows: 3, title: "Start Page", tabs: nil)), "happened")
+        XCTAssertEqual(judge(.newWindow, start, start), "did not happen")
+        XCTAssertEqual(judge(.newWindow, start, nil), "cannot tell")
+
+        // The address bar.
+        let page = WindowShape(windows: 1, title: "Apple", tabs: nil, typing: false)
+        XCTAssertEqual(judge(.addressBar, page, WindowShape(windows: 1, title: "Apple", tabs: nil, typing: true)), "happened")
+        XCTAssertEqual(judge(.addressBar, page, page), "did not happen")
+        XCTAssertEqual(judge(.addressBar, page, WindowShape(windows: 1, title: "Apple", tabs: nil)), "cannot tell")
+
+        XCTAssertEqual(start.tabsText, "not counted: the tab bar gave no tabs to count")
+        XCTAssertEqual(three.tabsText, "3 counted, tab 3 in front")
+        XCTAssertEqual(lone.tabsText, "no tab bar")
+        XCTAssertEqual(two.text, "2 window(s), title “Start Page”, tabs 2 counted, tab 2 in front")
+    }
+
+    @MainActor
+    func testANewTabFromAStartPageIsSeenByTheTabCountAndCannotBeDeniedWithoutIt() async throws {
+        let driver = MockDesktopDriver()
+        let desktop = Desktop(id: 1, bounds: testBounds, driver: driver)
+        let newTab = try XCTUnwrap(KeyShortcut.named("cmd+t"))
+        // The tabs counted: two Start Pages, then three.
+        driver.shapes = [WindowShape(windows: 2, title: "Start Page", tabs: 2), WindowShape(windows: 2, title: "Start Page", tabs: 3)]
+        let opened = try await desktop.press(newTab, for: 4242)
+        XCTAssertEqual(opened, .confirmed)
+        // The tabs not counted, the title and windows the same: the reply says it could not check, never that no tab opened.
+        driver.shapes = [WindowShape(windows: 2, title: "Start Page", tabs: nil, tabsMissing: "the tab bar gave no tabs to count")]
+        driver.shapeReads = 0
+        let unknown = try await desktop.press(newTab, for: 4242)
+        XCTAssertEqual(unknown, .unchecked)
+        XCTAssertEqual(try newTab.reply(in: "Safari", outcome: unknown), "Sent ⌘T to Safari. Couldn’t check whether a new tab opened.")
+    }
+
+    @MainActor
+    func testTabsAreCountedFromTheTabBarsListOrItsTabButtonsUnderIt() {
+        // Stand-in elements: each is told apart by its process number, and the reading answers from a table.
+        func element(_ number: pid_t) -> AXUIElement { AXUIElementCreateApplication(number) }
+        var table: [pid_t: [String: CFTypeRef]] = [:]
+        let read: (AXUIElement, String) -> CFTypeRef? = { node, name in
+            var number: pid_t = 0
+            _ = AXUIElementGetPid(node, &number)
+            return table[number]?[name]
+        }
+        // A tab bar that lists its tabs.
+        table[90_001] = [kAXTabsAttribute: [element(90_002), element(90_003), element(90_004)] as CFArray]
+        table[90_003] = [kAXValueAttribute: NSNumber(value: 1)]
+        var tabs = LiveDesktopDriver.tabs(in: element(90_001), read: read)
+        XCTAssertEqual(tabs.count, 3)
+        XCTAssertEqual(tabs.selected, 1)
+
+        // One that does not: its tab buttons sit a level down, each in a group of its own.
+        table[90_010] = [kAXChildrenAttribute: [element(90_011), element(90_012)] as CFArray]
+        table[90_011] = [kAXRoleAttribute: kAXGroupRole as CFString, kAXChildrenAttribute: [element(90_013)] as CFArray]
+        table[90_012] = [kAXRoleAttribute: kAXGroupRole as CFString, kAXChildrenAttribute: [element(90_014)] as CFArray]
+        table[90_013] = [kAXRoleAttribute: kAXRadioButtonRole as CFString, kAXValueAttribute: NSNumber(value: 0)]
+        table[90_014] = [kAXRoleAttribute: kAXButtonRole as CFString, kAXSubroleAttribute: "AXTabButton" as CFString,
+                         kAXSelectedAttribute: NSNumber(value: true)]
+        tabs = LiveDesktopDriver.tabs(in: element(90_010), read: read)
+        XCTAssertEqual(tabs.count, 2)
+        XCTAssertEqual(tabs.selected, 1)
+
+        // A tab bar with nothing that reads as a tab is no count: it is not taken for none.
+        table[90_020] = [kAXChildrenAttribute: [element(90_021)] as CFArray]
+        table[90_021] = [kAXRoleAttribute: kAXButtonRole as CFString]
+        tabs = LiveDesktopDriver.tabs(in: element(90_020), read: read)
+        XCTAssertNil(tabs.count)
+    }
+
     func testAPagePositionSaysWhichReadingSawItMoveOrStay() {
         let top = PagePosition(scrollBar: 0, firstLineTop: 120)
         XCTAssertEqual(PagePosition(scrollBar: 0.067, firstLineTop: 120).moved(since: top)?.moved, true)
@@ -1271,15 +1385,15 @@ final class ActionExecutionTests: XCTestCase {
         let driver = MockDesktopDriver()
         let desktop = Desktop(id: 1, bounds: testBounds, driver: driver)
         let newTab = try XCTUnwrap(KeyShortcut.named("cmd+t"))
-        let apple = WindowShape(windows: 1, title: "Apple", tabs: nil)
+        let apple = WindowShape(windows: 1, title: "Apple", tabs: 1)
 
-        // A second tab shows Safari's hidden tab bar with two tabs.
+        // A second tab shows two tabs.
         driver.shapes = [apple, apple, WindowShape(windows: 1, title: "Start Page", tabs: 2)]
         let opened = try await desktop.press(newTab, for: 4242)
         XCTAssertEqual(opened, .confirmed)
         XCTAssertEqual(try newTab.reply(in: "Safari", outcome: opened), "Pressed ⌘T in Safari")
 
-        // The keys went out, but the window stayed as it was.
+        // The keys went out, but the window stayed as it was, its one tab counted both times.
         driver.shapes = [apple]
         driver.shapeReads = 0
         let started = ContinuousClock.now
@@ -1348,15 +1462,17 @@ final class ActionExecutionTests: XCTestCase {
         XCTAssertNil(try effect("cmd+c"))
         XCTAssertNil(try effect("cmd+z"))
 
-        let one = WindowShape(windows: 1, title: "Apple", tabs: nil)
+        // A window whose controls were all looked at without finding a tab bar has one tab.
+        let one = WindowShape(windows: 1, title: "Apple", tabs: nil, noTabBar: true)
         XCTAssertTrue(ShortcutEffect.newTab.seen(from: one, to: WindowShape(windows: 1, title: "Apple", tabs: 2)))
         XCTAssertTrue(ShortcutEffect.newTab.seen(from: one, to: WindowShape(windows: 2, title: "Apple", tabs: nil)))
         XCTAssertFalse(ShortcutEffect.newTab.seen(from: one, to: one))
         XCTAssertFalse(ShortcutEffect.newTab.seen(from: one, to: nil))
         let two = WindowShape(windows: 1, title: "News", tabs: 2)
-        XCTAssertTrue(ShortcutEffect.closed.seen(from: two, to: WindowShape(windows: 1, title: "News", tabs: nil)))
+        XCTAssertTrue(ShortcutEffect.closed.seen(from: two, to: WindowShape(windows: 1, title: "News", tabs: nil, noTabBar: true)))
         XCTAssertTrue(ShortcutEffect.closed.seen(from: two, to: WindowShape(windows: 1, title: "Apple", tabs: 2)))
-        XCTAssertTrue(ShortcutEffect.closed.seen(from: one, to: nil))
+        // Windows that cannot be read after the key are no sign that anything closed.
+        XCTAssertFalse(ShortcutEffect.closed.seen(from: one, to: nil))
         XCTAssertFalse(ShortcutEffect.closed.seen(from: two, to: two))
         XCTAssertTrue(ShortcutEffect.otherTab.seen(from: two, to: WindowShape(windows: 1, title: "Apple", tabs: 2)))
         XCTAssertFalse(ShortcutEffect.otherTab.seen(from: two, to: two))

@@ -114,19 +114,68 @@ enum ShortcutEffect: Equatable {
     /// A text field took the keyboard, as a browser's address bar does for ⌘L.
     case addressBar
 
-    /// Whether the app's windows show the effect. A tab bar that cannot be read counts as one tab, since a window with
-    /// one tab often hides its bar. A window that changed its title counts too, as a new tab or another tab does.
+    /// Whether the app's windows show the effect. True only when a reading shows it happened.
     func seen(from before: WindowShape, to after: WindowShape?) -> Bool {
-        guard let after else { return self == .closed }
+        if case .happened = judge(from: before, to: after) { return true }
+        return false
+    }
+
+    /// What the app's windows before and after the key say about the effect, and which reading says it. An effect is
+    /// said not to have happened only where a reading that would show it was read both times and stayed:
+    /// - a new tab: the counted tabs did not grow, and neither did the windows nor the title change;
+    /// - a closed tab or window: the counted tabs did not shrink, and neither did the windows nor the title change;
+    /// - another tab: the tab in front, by its place, stayed, or the window has one tab, and the title stayed;
+    /// - a new window: the windows did not grow and the title stayed;
+    /// - the address bar: Accessibility names a focused element, and it is no text field.
+    /// A new tab opened from a Start Page is titled Start Page too, so a title that stayed proves nothing without the
+    /// tab count. A window with no tab bar, found by a walk that looked at all its controls, counts as one tab next to
+    /// a count on the other side; two such windows prove nothing. Windows that cannot be read after the key cannot tell.
+    func judge(from before: WindowShape, to after: WindowShape?) -> EffectJudgment {
+        guard let after else { return .cannotTell("Accessibility gave no windows after the key") }
         let titled = after.title != before.title
-        let tabs = (before: before.tabs ?? 1, after: after.tabs ?? 1)
+        let titles = "the title went from “\(before.title ?? "")” to “\(after.title ?? "")”"
+        let tabs = (before: before.tabs ?? (before.noTabBar ? 1 : nil), after: after.tabs ?? (after.noTabBar ? 1 : nil))
+        let counted = before.tabs != nil && after.tabs != nil
+        let comparable = tabs.before != nil && tabs.after != nil && (before.tabs != nil || after.tabs != nil)
+        let stayed = "the windows stayed at \(after.windows) and the title at “\(after.title ?? "")”"
+        let uncounted = "the tabs were not counted (before: \(before.tabsText); after: \(after.tabsText))"
         switch self {
-        case .newTab: return tabs.after > tabs.before || after.windows > before.windows || titled
-        case .closed: return tabs.after < tabs.before || after.windows < before.windows || titled
-        case .newWindow: return after.windows > before.windows || titled
-        case .otherTab: return titled
-        case .pageMoved: return false
-        case .addressBar: return after.typing == true
+        case .newTab:
+            if after.windows > before.windows { return .happened("the windows went from \(before.windows) to \(after.windows)") }
+            if comparable, let start = tabs.before, let end = tabs.after, end > start {
+                return .happened("the tabs went from \(start) to \(end)")
+            }
+            if titled { return .happened(titles) }
+            if counted { return .didNotHappen("the tabs stayed at \(after.tabs ?? 0), \(stayed)") }
+            return .cannotTell("\(stayed), and \(uncounted)")
+        case .closed:
+            if after.windows < before.windows { return .happened("the windows went from \(before.windows) to \(after.windows)") }
+            if comparable, let start = tabs.before, let end = tabs.after, end < start {
+                return .happened("the tabs went from \(start) to \(end)")
+            }
+            if titled { return .happened(titles) }
+            if counted { return .didNotHappen("the tabs stayed at \(after.tabs ?? 0), \(stayed)") }
+            return .cannotTell("\(stayed), and \(uncounted)")
+        case .newWindow:
+            if after.windows > before.windows { return .happened("the windows went from \(before.windows) to \(after.windows)") }
+            if titled { return .happened(titles) }
+            return .didNotHappen(stayed)
+        case .otherTab:
+            if titled { return .happened(titles) }
+            if let start = before.selectedTab, let end = after.selectedTab {
+                if start != end { return .happened("the tab in front went from tab \(start + 1) to tab \(end + 1)") }
+                return .didNotHappen("tab \(start + 1) stayed in front and the title at “\(after.title ?? "")”")
+            }
+            if before.tabs == 1 && after.tabs == 1 { return .didNotHappen("the window has one tab") }
+            return .cannotTell("the title stayed at “\(after.title ?? "")” and which tab is in front was not read")
+        case .pageMoved:
+            return .cannotTell("the page is checked by its position and the screen, not its windows")
+        case .addressBar:
+            switch after.typing {
+            case true?: return .happened("a text field took the keyboard")
+            case false?: return .didNotHappen("the element with the keyboard is no text field")
+            case nil: return .cannotTell("Accessibility gave no focused element after the key")
+            }
         }
     }
 
@@ -159,6 +208,13 @@ enum ShortcutEffect: Equatable {
         case .addressBar: return "the address bar didn’t take the keyboard"
         }
     }
+}
+
+/// What one reading of an app's windows says about a shortcut's effect, with the reading that says it.
+enum EffectJudgment: Equatable {
+    case happened(String)
+    case didNotHappen(String)
+    case cannotTell(String)
 }
 
 /// What Airglide saw after pressing a shortcut.

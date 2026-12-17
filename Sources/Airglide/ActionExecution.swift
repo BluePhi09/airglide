@@ -1023,9 +1023,27 @@ enum KeyReport {
 struct WindowShape: Equatable, Sendable {
     var windows: Int
     var title: String?
+    /// How many tabs the focused window's tab bar has, counted; nil when they were not counted.
     var tabs: Int?
     /// Whether the keyboard goes to a text field, or nil when Accessibility gives no focused element.
     var typing: Bool? = nil
+    /// Which tab is in front, by its place in the tab bar from 0, when the tabs were counted and one shows as chosen.
+    var selectedTab: Int? = nil
+    /// The walk through the window's controls looked at all of them and found no tab bar, as in a Safari window with
+    /// one tab.
+    var noTabBar = false
+    /// Why the tabs were not counted, for the key report.
+    var tabsMissing: String? = nil
+
+    /// The tabs as the key report gives them.
+    var tabsText: String {
+        if let tabs { return "\(tabs) counted" + (selectedTab.map { ", tab \($0 + 1) in front" } ?? "") }
+        if noTabBar { return "no tab bar" }
+        return "not counted: " + (tabsMissing ?? "not read")
+    }
+
+    /// The window as the key report gives it.
+    var text: String { "\(windows) window(s), title “\(title ?? "")”, tabs \(tabsText)" }
 }
 
 /// Where a page is scrolled, as Accessibility tells it: its vertical scroll bar's value, from 0 at the top to 1 at the
@@ -1171,27 +1189,73 @@ struct LiveDesktopDriver: DesktopDriver {
             return [kAXTextFieldRole as String, kAXComboBoxRole as String].contains(role)
         }
         guard let focused = read(app, kAXFocusedWindowAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() else {
-            return WindowShape(windows: windows.count, title: nil, tabs: nil, typing: typing)
+            return WindowShape(windows: windows.count, title: nil, tabs: nil, typing: typing,
+                               tabsMissing: "Accessibility gave no focused window")
         }
         let window = focused as! AXUIElement
-        // The tab bar sits in the window's own controls, never inside a page, so pages are not searched.
-        // This runs on the main actor, so the search stops after a quarter second whatever it has found.
-        let deadline = ContinuousClock.now + .milliseconds(250)
+        var shape = WindowShape(windows: windows.count, title: read(window, kAXTitleAttribute) as? String, tabs: nil, typing: typing)
+        // The tab bar sits in the window's own controls, never inside a page or a list, so those are not searched.
+        // This runs on the main actor, so the search stops after 300 elements or 300 ms, whatever it has found.
+        let deadline = ContinuousClock.now + .milliseconds(300)
+        let skipped: Set<String> = ["AXWebArea", kAXTableRole as String, kAXOutlineRole as String, kAXListRole as String]
         var queue = [window]
-        var tabs: Int?
         var visited = 0
-        while !queue.isEmpty, visited < 150, tabs == nil, ContinuousClock.now < deadline {
+        var cut = false
+        var group: AXUIElement?
+        while !queue.isEmpty {
+            guard visited < 300 else { shape.tabsMissing = "the walk stopped at its 300-element limit"; break }
+            guard ContinuousClock.now < deadline else { shape.tabsMissing = "the walk stopped at its 300 ms limit"; break }
             let node = queue.removeFirst()
             visited += 1
-            let role = read(node, kAXRoleAttribute) as? String
+            let role = read(node, kAXRoleAttribute) as? String ?? ""
+            if role == kAXTabGroupRole as String { group = node; break }
+            guard !skipped.contains(role) else { continue }
             let children = read(node, kAXChildrenAttribute) as? [AXUIElement] ?? []
-            if role == kAXTabGroupRole as String {
-                tabs = children.filter { read($0, kAXRoleAttribute) as? String == kAXRadioButtonRole as String }.count
-            } else if role != "AXWebArea" && role != kAXScrollAreaRole as String {
-                queue.append(contentsOf: children.prefix(40))
+            cut = cut || children.count > 60
+            queue.append(contentsOf: children.prefix(60))
+        }
+        if let group {
+            let tabs = Self.tabs(in: group, read: read)
+            shape.tabs = tabs.count
+            shape.selectedTab = tabs.selected
+            shape.tabsMissing = tabs.count == nil ? "the tab bar gave no tabs to count" : nil
+        } else if shape.tabsMissing == nil {
+            if cut {
+                shape.tabsMissing = "no tab bar among the controls looked at, and some had more than 60 children"
+            } else {
+                shape.noTabBar = true
             }
         }
-        return WindowShape(windows: windows.count, title: read(window, kAXTitleAttribute) as? String, tabs: tabs, typing: typing)
+        return shape
+    }
+
+    /// The tabs in a tab bar: its own list of tabs where it gives one, otherwise the tab buttons under it, looking no
+    /// more than four levels down and at no more than 200 elements. Which one is in front, where one shows as chosen.
+    @MainActor
+    static func tabs(in group: AXUIElement, read: @escaping (AXUIElement, String) -> CFTypeRef?) -> (count: Int?, selected: Int?) {
+        func chosen(_ tabs: [AXUIElement]) -> Int? {
+            tabs.firstIndex { tab in
+                (read(tab, kAXValueAttribute) as? NSNumber)?.intValue == 1 || (read(tab, kAXSelectedAttribute) as? Bool) == true
+            }
+        }
+        if let listed = read(group, kAXTabsAttribute) as? [AXUIElement], !listed.isEmpty {
+            return (listed.count, chosen(listed))
+        }
+        var found: [AXUIElement] = []
+        var stack = (read(group, kAXChildrenAttribute) as? [AXUIElement] ?? []).prefix(60).reversed().map { ($0, 1) }
+        var visited = 0
+        while let entry = stack.popLast(), visited < 200 {
+            let (node, depth) = entry
+            visited += 1
+            if read(node, kAXRoleAttribute) as? String == kAXRadioButtonRole as String
+                || read(node, kAXSubroleAttribute) as? String == "AXTabButton" {
+                found.append(node)
+            } else if depth < 4 {
+                let children = (read(node, kAXChildrenAttribute) as? [AXUIElement] ?? []).prefix(60)
+                stack.append(contentsOf: children.reversed().map { ($0, depth + 1) })
+            }
+        }
+        return found.isEmpty ? (nil, nil) : (found.count, chosen(found))
     }
 
     @MainActor func pageReader(pid: pid_t) -> PageReader? {

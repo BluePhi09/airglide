@@ -946,7 +946,31 @@ func checkButtonClick(_ window: AXUIElement) {
 /// hardware state, 30 ms apart. The field is read back before Return; when the keys did not land, its value is set
 /// through accessibility. False when the request could not be typed.
 func typeRequest(_ text: String) -> Bool {
+    let markBefore = markLabel()
+    let fieldBefore = commandField() != nil
+    let center = markCenters().first
     openField()
+    // The field shows once the click has opened the bar. It gets two more seconds, and nothing is typed until it is
+    // there, so no request is typed into another app.
+    let waitStart = Date()
+    var shownField = commandField()
+    while shownField == nil && Date().timeIntervalSince(waitStart) < 2 {
+        usleep(100_000)
+        shownField = commandField()
+    }
+    guard shownField != nil else {
+        let point = center.map { "\(Int($0.x)),\(Int($0.y))" } ?? "none (the bar was hidden)"
+        print("sweep: no command field after a click on the mark at \(point): before the click the mark read "
+              + "\"\(markBefore)\" and a field was \(fieldBefore ? "shown" : "not shown"); 2.9 s after it the mark reads "
+              + "\"\(markLabel())\"; front app \(frontApp()); Airglide active \(NSRunningApplication(processIdentifier: pid)?.isActive == true)")
+        if fieldBefore { print("sweep: the bar was open before the click, so the click closed it") }
+        describePanels("the click that opened no field")
+        if let center { reportHits(center) }
+        print("sweep: the command field holds \"\" (no text field found)")
+        return false
+    }
+    let waited = Date().timeIntervalSince(waitStart)
+    if waited > 0.05 { print("sweep: the command field showed \(Int(waited * 1000)) ms after the usual wait of 900 ms") }
     let source = CGEventSource(stateID: .hidSystemState)
     for unit in text.utf16 {
         for down in [true, false] {
@@ -969,6 +993,24 @@ func typeRequest(_ text: String) -> Bool {
     guard typed.contains(text) else { return false }
     key(36)
     return true
+}
+
+/// The app's command field, when the bar shows it.
+func commandField() -> AXUIElement? {
+    axFind(application) { axString($0, kAXRoleAttribute) == kAXTextFieldRole }?.element
+}
+
+/// What the mark says it does when clicked: "Open Airglide" while the bar is folded, "Collapse Airglide" while open.
+func markLabel() -> String {
+    let labels = ["Open Airglide", "Collapse Airglide"]
+    var found: String?
+    _ = axFind(application) { node in
+        guard axString(node, kAXRoleAttribute) == kAXButtonRole else { return false }
+        let words = axText(node)
+        found = labels.first { words.contains($0) }
+        return found != nil
+    }
+    return found ?? "no mark found"
 }
 
 /// Waits, checking every quarter second that the app is still running. False as soon as it is gone.
@@ -1248,7 +1290,7 @@ func safariState() -> SafariState? {
     // The tab bar is among the window's own controls, never inside the page.
     let isPage = { (element: AXUIElement) in axString(element, kAXRoleAttribute) == "AXWebArea" }
     if let bar = axFirst(window, depth: 6, skip: isPage, { axString($0, kAXRoleAttribute) == kAXTabGroupRole })?.element {
-        state.tabs = axChildren(bar).filter { axString($0, kAXRoleAttribute) == kAXRadioButtonRole }.count
+        state.tabs = countTabs(bar)
     }
     if let page = axFirst(window, skip: isPage, isPage) {
         if let area = page.ancestors.last(where: { axString($0, kAXRoleAttribute) == kAXScrollAreaRole }),
@@ -1260,6 +1302,25 @@ func safariState() -> SafariState? {
         }
     }
     return state
+}
+
+/// The tabs in a tab bar: its own list of tabs, or else the tab buttons up to four levels under it. Nil, not none, when
+/// nothing reads as a tab.
+func countTabs(_ bar: AXUIElement) -> Int? {
+    if let listed = axValue(bar, kAXTabsAttribute) as? [AXUIElement], !listed.isEmpty { return listed.count }
+    var count = 0
+    var stack = axChildren(bar).map { ($0, 1) }
+    var visited = 0
+    while let entry = stack.popLast(), visited < 200 {
+        let (node, depth) = entry
+        visited += 1
+        if axString(node, kAXRoleAttribute) == kAXRadioButtonRole || axString(node, kAXSubroleAttribute) == "AXTabButton" {
+            count += 1
+        } else if depth < 4 {
+            stack.append(contentsOf: axChildren(node).map { ($0, depth + 1) })
+        }
+    }
+    return count == 0 ? nil : count
 }
 
 func describe(_ state: SafariState?) -> String {
@@ -1292,17 +1353,50 @@ func tabOpened(from before: SafariState?, to after: SafariState?) -> Bool {
     return after.windows > before.windows || (after.tabs ?? 1) > (before.tabs ?? 1) || after.title != before.title
 }
 
-/// Quits Safari, opens it again on the long page and waits until that page is in front.
+/// Quits Safari, opens it again on the long page and waits until that page's window is the focused one, steadily.
+/// Safari's windows are closed before it quits, so it has none to restore; any it restores all the same are left
+/// behind the long page's window, which is raised. Only the runner's own Safari is touched.
 func openSafariAgain(on page: String) -> Bool {
+    if let safari = running(safariBundle) {
+        let app = AXUIElementCreateApplication(safari.processIdentifier)
+        _ = AXUIElementSetMessagingTimeout(app, 3)
+        for window in (axValue(app, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {
+            if let close = axElement(axValue(window, kAXCloseButtonAttribute)) {
+                _ = AXUIElementPerformAction(close, kAXPressAction as CFString)
+            }
+        }
+        usleep(500_000)
+    }
     quit(safariBundle)
     openFile(page, in: "Safari")
     let end = Date().addingTimeInterval(25)
+    var steady = 0
+    var raised = false
     while Date() < end {
-        if frontApp() == "Safari", let state = safariState(), state.title.contains("Long page") {
-            usleep(800_000)
-            return true
-        }
         usleep(300_000)
+        guard frontApp() == "Safari", let safari = running(safariBundle) else { continue }
+        let app = AXUIElementCreateApplication(safari.processIdentifier)
+        _ = AXUIElementSetMessagingTimeout(app, 3)
+        let windows = (axValue(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+        let focused = axElement(axValue(app, kAXFocusedWindowAttribute)).flatMap { axString($0, kAXTitleAttribute) } ?? ""
+        if focused.contains("Long page") {
+            steady += 1
+            // Two readings in a row, 300 ms apart, so a window Safari restores late is not missed.
+            if steady >= 2 {
+                print("sweep: Safari opened again with \(windows.count) window(s); the long page's window is the focused one"
+                      + (raised ? ", after it was raised" : ""))
+                usleep(500_000)
+                return true
+            }
+            continue
+        }
+        steady = 0
+        if let long = windows.first(where: { axString($0, kAXTitleAttribute)?.contains("Long page") == true }) {
+            print("sweep: Safari restored another window in front (\"\(focused)\"); raising the long page's window")
+            _ = AXUIElementPerformAction(long, kAXRaiseAction as CFString)
+            _ = AXUIElementSetAttributeValue(long, kAXMainAttribute as CFString, kCFBooleanTrue)
+            raised = true
+        }
     }
     print("sweep: Safari did not show the long page in front: front app \(frontApp()), \(describe(safariState()))")
     return false
@@ -1342,8 +1436,8 @@ func calculatorStep(_ request: String, reply expected: String, display number: S
     }
 }
 
-/// In one session, three times: Safari quit and opened again on a long page, then "scroll down" and "open a new tab"
-/// typed as requests. Each key must reach Safari, as its page and its tabs show, and Airglide must say it pressed it.
+/// In one session, three times: Safari quit and opened again on a long page, then "scroll down", "open a new tab" and
+/// "open a new tab" again from the Start Page it opened, typed as requests. Each key must reach Safari, as its page and its tabs show, and Airglide must say it pressed it.
 /// Then Calculator: "press 7" on a cleared display, a sum, and "press 7" again, each checked on the display.
 /// A reply that says Airglide could not check the key fails the step like one that saw the key not land.
 /// Requests are typed, so Airglide's bar has the keyboard while one is typed and lets go when it is sent; a spoken
@@ -1405,6 +1499,29 @@ func runKeysLand() {
             }
         } else {
             fail("round \(round): could not type the request \u{201C}open a new tab\u{201D}")
+        }
+
+        // A new tab from the Start Page now in front is titled Start Page too: only the tab count shows it opened.
+        let beforeStart = safariState()
+        if typeRequest("open a new tab") {
+            let shown = waitForReply(["Pressed ⌘T in Safari", "Sent ⌘T to Safari", "Safari to the front", "stayed with Airglide"])
+            var afterStart = safariState()
+            for _ in 0..<8 where !tabOpened(from: beforeStart, to: afterStart) {
+                usleep(250_000)
+                afterStart = safariState()
+            }
+            let opened = tabOpened(from: beforeStart, to: afterStart)
+            let counted = beforeStart?.tabs != nil && afterStart?.tabs != nil
+            let landed = opened && shown.contains("Pressed ⌘T in Safari")
+            print("sweep: round \(round) \"open a new tab\" from a Start Page: Airglide says \(shown); a tab opened \(opened ? "yes" : "no") "
+                  + "(before: \(describe(beforeStart)); after: \(describe(afterStart)))")
+            printKeyReport()
+            if !landed {
+                fail("round \(round): \u{201C}open a new tab\u{201D} from a Start Page did not land (\(notPressed(shown))): Airglide says "
+                     + "\(shown), tab opened \(opened)" + (counted ? "" : ", and the sweep could not count Safari's tabs"))
+            }
+        } else {
+            fail("round \(round): could not type the second request \u{201C}open a new tab\u{201D}")
         }
     }
     quit(safariBundle)

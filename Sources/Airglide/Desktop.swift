@@ -552,22 +552,28 @@ struct Desktop {
         return verdict.outcome
     }
 
-    /// Whether the app's windows show the shortcut's effect within `keyboardWait`. Windows that cannot be read before
-    /// the key, or at any time after it, cannot tell.
+    /// Whether the app's windows show the shortcut's effect within `keyboardWait`. It is said not to have happened only
+    /// when the last reading could prove it, as `ShortcutEffect.judge` sets out; otherwise the check cannot tell.
     @MainActor
     private func shapeCheck(_ effect: ShortcutEffect, before: WindowShape?, pid: pid_t) async throws -> (outcome: KeyOutcome, by: String) {
         guard let before else { return (.unchecked, "none: Accessibility gave no window to compare") }
         guard effect.checkable(before) else { return (.unchecked, "none: Accessibility gave no focused element") }
         let deadline = ContinuousClock.now + Self.keyboardWait
-        var readAfter = false
+        var last = EffectJudgment.cannotTell("Accessibility gave no windows after the key")
+        var lastShape: WindowShape?
         while true {
             try await Task.sleep(for: .milliseconds(50))
             let after = driver.windowShape(pid: pid)
-            if effect.seen(from: before, to: after) { return (.confirmed, "by the app's windows") }
-            readAfter = readAfter || after != nil
+            let judgment = effect.judge(from: before, to: after)
+            let readings = "before: \(before.text); after: \(after?.text ?? lastShape?.text ?? "unread")"
+            if case .happened(let why) = judgment { return (.confirmed, "by the app's windows: \(why); \(readings)") }
+            last = judgment
+            lastShape = after ?? lastShape
             if ContinuousClock.now >= deadline {
-                return readAfter ? (.unseen, "by the app's windows, which stayed as they were")
-                    : (.unchecked, "none: Accessibility gave no window after the key")
+                switch last {
+                case .didNotHappen(let why): return (.unseen, "by the app's windows: \(why); \(readings)")
+                case .cannotTell(let why), .happened(let why): return (.unchecked, "none: \(why); \(readings)")
+                }
             }
         }
     }
