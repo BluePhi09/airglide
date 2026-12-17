@@ -193,16 +193,9 @@ partial class Tools
         return string.IsNullOrEmpty(command.Text) ? "Try a chart, a document or a calculation." : command.Text;
     }
 
-    /// The last chart as a note: the leader, the total and every row.
-    public Step Summary()
-    {
-        if (lastChart == null) throw new UserIssue("Make a chart first.");
-        var (labels, values) = (lastChart.Labels, lastChart.Values);
-        int high = Array.IndexOf(values, values.Max());
-        return new("document", Title: lastChart.Title,
-            Text: $"{labels[high]} leads at {ChartData.Number(values[high])}. Total: {ChartData.Number(values.Sum())}.\n\n" +
-                string.Join("\n", labels.Zip(values, (label, value) => $"{label}    {ChartData.Number(value)}")));
-    }
+    /// The last chart as a note under its title, in its own labels and numbers.
+    public Step Summary() => lastChart == null ? throw new UserIssue(ChartSummary.NoChart)
+        : new("document", Title: lastChart.Title, Text: ChartSummary.Text(lastChart.Labels, lastChart.Values));
 
     public string RevealFolder() => folder ?? throw new UserIssue("Create a chart or document first.");
 
