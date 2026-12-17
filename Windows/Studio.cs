@@ -463,13 +463,13 @@ static class StudioChecks
             var desk0 = desk!.Picture();
             EditingPictures.Save(desk0, "editing-studio");
             EditingPictures.Note($"Movie desk: window picture {desk0.PixelWidth}x{desk0.PixelHeight} px");
-            Checks.Check(studio.State is { Start: 4, Zoom: 125, Last: Adjustment.Zoom } && more == "Zoom  125%" &&
+            Checks.Check(studio.State is { Start: 4, Zoom: 125, Last: Adjustment.Zoom } && more == "Set zoom to 125%" &&
                 desk!.InspectorText(Adjustment.Zoom) == "125%", "Seek, trim and a relative follow-up reach the inspector");
 
             await Soon(tools.Perform("saturation 130 and exposure one", display), "compound edit");
             int depth = studio.HistoryCount;
             string undone = await Soon(tools.Perform("Actually, go back.", display), "undo");
-            Checks.Check(undone == "Undid last edit" && studio.State is { Exposure: 0, Saturation: 130 } && studio.HistoryCount == depth - 1,
+            Checks.Check(undone == "Undid the last edit" && studio.State is { Exposure: 0, Saturation: 130 } && studio.HistoryCount == depth - 1,
                 "Undo steps back one edit and keeps the one before it");
 
             Step? pointed = null;
@@ -497,7 +497,7 @@ static class StudioChecks
             long exportMs = clock.ElapsedMilliseconds;
             await Settle();
             string output = System.IO.Path.Combine(folder, "I Love Me.mp4");
-            Checks.Check(saved.Contains("I Love Me.mp4") && saved.Contains("replaced canceled \"Premature Draft\"") && File.Exists(output) &&
+            Checks.Check(saved == "Saved the movie as I Love Me" && studio.LastExportReport?.CanceledPriorTitle == "Premature Draft" && File.Exists(output) &&
                 Directory.GetFiles(folder, "*.mp4").Length == 2 &&
                 studio.Exported == output && desk!.RevealText == "Show I Love Me.mp4 in File Explorer",
                 "Retrying with the corrected name saves that file → " + saved);

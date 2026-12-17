@@ -210,7 +210,7 @@ static class SelectionImportChecks
             Checks.Check(selection == Rows, "Selected text is read from another app" + (selection == Rows ? "" : ": " + selection));
             var tools = new ProductivityTools(folder);
             string reply = await SelectionImport.From("use selected contacts")!.Load(selection, tools, _ => Task.FromResult(""));
-            Checks.Check(reply == "Loaded 2 local rows for this task." && tools.Contacts[1].Email == "leah.brooks@example.test",
+            Checks.Check(reply == "Read 2 contacts from the selection" && tools.Contacts[1].Email == "leah.brooks@example.test",
                 "Contacts selected in another app become local contacts");
 
             await Task.Run(() =>
