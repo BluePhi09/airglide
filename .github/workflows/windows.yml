@@ -35,7 +35,7 @@ jobs:
   desktop:
     name: Build and desktop checks
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: Windows
@@ -64,6 +64,35 @@ jobs:
               throw "Windows checks failed on run $run"
             }
           }
+      - name: Run the demo script three times in one run of the app
+        # Every request of the recordings' script through a real bar, in order, three rounds without restarting.
+        # It runs whatever the checks above found, so its table is always there to read.
+        if: always()
+        timeout-minutes: 15
+        run: |
+          $binary = "./bin/Debug/net8.0-windows/win-x64/Airglide.exe"
+          $report = "$PWD/demo-1.txt"
+          $result = Start-Process $binary -ArgumentList "--test", $report, "--only", "DemoScript", "--demo-rounds", "3", "--animate", "--recordable" -PassThru -Wait
+          Write-Output "DEMO START 1"
+          Get-Content $report
+          if ($result.ExitCode -ne 0 -or !(Select-String -Path $report -SimpleMatch "All selected checks passed.")) {
+            throw "The demo script failed in one run of the app"
+          }
+      - name: Run the demo script from two more fresh starts
+        # Its first requests come from a process that has just started. Work branches and manual runs only, for time.
+        if: always() && (startsWith(github.ref, 'refs/heads/claude/') || github.event_name == 'workflow_dispatch')
+        timeout-minutes: 12
+        run: |
+          $binary = "./bin/Debug/net8.0-windows/win-x64/Airglide.exe"
+          $failed = @()
+          foreach ($start in 2, 3) {
+            $report = "$PWD/demo-$start.txt"
+            $result = Start-Process $binary -ArgumentList "--test", $report, "--only", "DemoScript", "--demo-rounds", "1", "--animate", "--recordable" -PassThru -Wait
+            Write-Output "DEMO START $start"
+            Get-Content $report
+            if ($result.ExitCode -ne 0 -or !(Select-String -Path $report -SimpleMatch "All selected checks passed.")) { $failed += $start }
+          }
+          if ($failed.Count -gt 0) { throw "The demo script failed after fresh start(s) $($failed -join ', ')" }
       - name: Time a cold start of the portable build
         run: |
           # The published app starts once with --timings and plays the offline preview. Its log holds CI-runner numbers.
