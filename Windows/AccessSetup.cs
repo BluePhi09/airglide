@@ -1,5 +1,4 @@
 using System.Windows.Automation;
-using System.Windows.Interop;
 
 namespace Airglide;
 
@@ -49,7 +48,6 @@ sealed partial class AccessSetup : Window
         Grid.SetRow(footer,1);
         page.Children.Add(footer);
         Content = page;
-        SourceInitialized += (_,_) => Desktop.Exclude(new WindowInteropHelper(this).Handle);
         // Coming back from Settings or from an installer is the moment to look again.
         Activated += (_,_) => this.coordinator.Refresh();
         Action refreshed = () => this.coordinator.Refresh();

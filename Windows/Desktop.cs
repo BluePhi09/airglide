@@ -110,11 +110,27 @@ sealed partial class Desktop
 
     [StructLayout(LayoutKind.Sequential)] struct Gui { public int Size,Flags; public nint Active,Focus,Capture,Menu,Move,Caret; public Bounds Rect; }
     static int Pid(nint window) { GetWindowThreadProcessId(window,out int pid); return pid; }
+
+    // The windows Airglide asked Windows to leave out of captures, and what Windows said to the last request.
+    static readonly HashSet<nint> excluded = new();
+    internal static int ExclusionError { get; private set; }
+
+    /// With --recordable nothing is left out of captures. Checks switch it.
+    public static bool Recordable { get; internal set; } = Environment.GetCommandLineArgs().Contains("--recordable");
+
+    /// Leaves one of Airglide's bars, pointers or overlays out of captures, so the screenshots Airglide sends a model
+    /// show the desktop itself. Settings and Airglide's other windows are captured like any window.
     public static void Exclude(nint window)
     {
-        if (!Environment.GetCommandLineArgs().Contains("--recordable")) SetWindowDisplayAffinity(window,0x11);
+        if (Recordable) return;
+        lock (excluded) excluded.Add(window);
+        ExclusionError = SetWindowDisplayAffinity(window,0x11) ? 0 : Marshal.GetLastWin32Error();
     }
-    [DllImport("user32")] static extern bool SetWindowDisplayAffinity(nint window,uint affinity);
+
+    /// True for a window Airglide asked Windows to leave out of captures.
+    internal static bool Excluded(nint window) { lock (excluded) return excluded.Contains(window); }
+
+    [DllImport("user32",SetLastError=true)] static extern bool SetWindowDisplayAffinity(nint window,uint affinity);
     [DllImport("user32")] static extern int GetWindowLong(nint window,int index);
     [DllImport("user32")] static extern int SetWindowLong(nint window,int index,int value);
     [DllImport("user32")] static extern bool IsIconic(nint handle);

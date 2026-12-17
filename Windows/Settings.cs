@@ -73,7 +73,6 @@ sealed class Settings : Window
         BuildFooter();
         Wire();
 
-        SourceInitialized += (_,_) => Desktop.Exclude(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         Activated += (_,_) => this.permissions.Refresh();
         Action refreshed = () => this.permissions.Refresh();
         LivePermissionClient.Updated += refreshed;

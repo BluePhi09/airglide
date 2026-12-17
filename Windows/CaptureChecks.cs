@@ -5,40 +5,15 @@ using Drawing = System.Drawing;
 
 namespace Airglide;
 
-/// Airglide leaves its bar, pointer, overlays and settings out of the screenshots it takes itself, and only while it
-/// takes them. Another app's screenshot, taken at any other moment, shows them.
+/// Airglide asks Windows to leave its bar, pointer and overlays out of captures, so the screenshots it sends a model
+/// show the desktop itself. Settings, the first-run window and its other windows are captured like any window.
 static class CaptureChecks
 {
     [DllImport("user32")] static extern bool GetWindowDisplayAffinity(nint window, out uint affinity);
-    [DllImport("user32", SetLastError = true)] static extern bool SetWindowDisplayAffinity(nint window, uint affinity);
-    [DllImport("dwmapi")] static extern int DwmIsCompositionEnabled(out bool enabled);
-    [DllImport("user32")] static extern int GetWindowLong(nint window, int index);
 
-    // What Windows does here with a window left out of captures for a while, and with one shown black in them.
-    static async Task<string> Probe(Window window, Drawing.Rectangle screen, Drawing.Rectangle area)
-    {
-        nint handle = new WindowInteropHelper(window).Handle;
-        DwmIsCompositionEnabled(out bool composed);
-        var parts = new List<string> { $"composition {composed}, layered {(GetWindowLong(handle, -20) & 0x80000) != 0}" };
-        foreach (uint affinity in new uint[] { 0x11, 0x1 })
-        {
-            bool set = SetWindowDisplayAffinity(handle, affinity);
-            int error = set ? 0 : Marshal.GetLastWin32Error();
-            GetWindowDisplayAffinity(handle, out uint reads);
-            await Task.Delay(700);
-            using var plain = Screenshot(screen);
-            using var graphics = new Drawing.Bitmap(screen.Width, screen.Height);
-            using (var g = Drawing.Graphics.FromImage(graphics)) g.CopyFromScreen(screen.Location, Drawing.Point.Empty, screen.Size);
-            parts.Add($"0x{affinity:X} set {set} error {error} reads 0x{reads:X}: covered {Covered(plain, area):P0}, " +
-                $"without layered windows {Covered(graphics, area):P0}, middle {plain.GetPixel(area.Left + area.Width / 2, area.Top + area.Height / 2)}");
-        }
-        SetWindowDisplayAffinity(handle, 0);
-        await Task.Delay(300);
-        return string.Join("; ", parts);
-    }
+    static nint Handle(Window window) => new WindowInteropHelper(window).Handle;
 
-    static uint Affinity(Window window) =>
-        GetWindowDisplayAffinity(new WindowInteropHelper(window).Handle, out uint affinity) ? affinity : uint.MaxValue;
+    static uint Affinity(Window window) => GetWindowDisplayAffinity(Handle(window), out uint affinity) ? affinity : uint.MaxValue;
 
     // The share of an area that is not the magenta backdrop.
     static double Covered(Drawing.Bitmap image, Drawing.Rectangle area)
@@ -54,7 +29,7 @@ static class CaptureChecks
         return all == 0 ? 0 : covered / (double)all;
     }
 
-    // A copy of the display taken the way another app takes a screenshot, at a moment Airglide is not capturing.
+    // A copy of the display taken the way another app takes a screenshot.
     static Drawing.Bitmap Screenshot(Drawing.Rectangle screen)
     {
         var bitmap = new Drawing.Bitmap(screen.Width, screen.Height);
@@ -86,57 +61,46 @@ static class CaptureChecks
     // A window's place in pixels from the top left of the display, a margin inside its frame.
     static Drawing.Rectangle Inside(Window window, Drawing.Rectangle screen, int margin)
     {
-        OverlayWindow.GetWindowRect(new WindowInteropHelper(window).Handle, out var edges);
+        OverlayWindow.GetWindowRect(Handle(window), out var edges);
         var area = Drawing.Rectangle.FromLTRB(edges.L - screen.X, edges.T - screen.Y, edges.R - screen.X, edges.B - screen.Y);
         area.Inflate(-margin, -margin);
         return area;
     }
 
-    // How many of some screenshots show an area, and how many of Airglide's own leave it out.
-    static async Task<(int Shown, int LeftOut, double Least, double Most)> Compare(Drawing.Rectangle screen, Drawing.Rectangle area,
-        string name, int rounds)
+    // Shows a window over the backdrop and takes a screenshot the way another app does.
+    static async Task Captured(Window window, string name, Drawing.Rectangle screen, string what)
     {
-        int shown = 0, leftOut = 0;
-        double least = 1, most = 0;
-        for (int round = 0; round < rounds; round++)
-        {
-            using (var plain = Screenshot(screen))
-            {
-                double share = Covered(plain, area);
-                least = Math.Min(least, share);
-                if (share > 0.6) shown++;
-                if (round == 0) Keep(name + "-screenshot", plain, area);
-            }
-            using (var own = await OwnCapture(screen))
-            {
-                double share = Covered(own, area);
-                most = Math.Max(most, share);
-                if (share < 0.1) leftOut++;
-                if (round == 0) Keep(name + "-airglide", own, area);
-            }
-            await Task.Delay(120);
-        }
-        return (shown, leftOut, least, most);
+        double dpi = OverlayWindow.Scale;
+        window.Topmost = true;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = screen.Left / dpi + 40;
+        window.Top = screen.Top / dpi + 40;
+        window.Show();
+        await Task.Delay(900);
+        var inside = Inside(window, screen, 40);
+        using var shot = Screenshot(screen);
+        double share = Covered(shot, inside);
+        Keep(name, shot, Inside(window, screen, 0));
+        Checks.Check(!Desktop.Excluded(Handle(window)) && Affinity(window) == 0 && share > 0.6,
+            $"{what} is an ordinary window that a screenshot shows (it covers {share:P0} of its place)");
+        window.Close();
     }
 
     [Check]
-    static async Task AirglideIsLeftOutOfItsOwnScreenshotsOnly()
+    static async Task SettingsAndTheFirstRunWindowAreInScreenshots()
     {
-        // The checks run with --recordable so that their pictures show Airglide. This one leaves Airglide's windows
-        // out of its own screenshots, as Airglide does on a person's PC.
+        // The checks run with --recordable so that their pictures show Airglide. This one asks Windows to leave
+        // Airglide's bar out of captures, as Airglide does on a person's PC.
         bool recordable = Desktop.Recordable;
         Desktop.Recordable = false;
         var screen = Forms.Screen.PrimaryScreen!.Bounds;
         double dpi = OverlayWindow.Scale;
-        // A window that holds a result stays in every capture. It is magenta, behind the bar and the windows.
+        // A window that holds a result is in every capture. It is magenta, behind the bar and the windows.
         var backdrop = new Window { Tag = Tools.Content, Title = "Capture backdrop", WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize, Topmost = true, ShowActivated = false, ShowInTaskbar = false, Background = Ink("#FF00C8"),
             Left = screen.Left / dpi, Top = screen.Top / dpi, Width = screen.Width / dpi, Height = screen.Height / dpi };
         var bar = new Bar(new());
-        Settings? settings = null;
-        AccessSetup? welcome = null;
         string defaults = Path.Combine(Path.GetTempPath(), "airglide-capture-" + Guid.NewGuid().ToString("N") + ".json");
-        const int Rounds = 4;
         try
         {
             backdrop.Show();
@@ -147,42 +111,25 @@ static class CaptureChecks
             await Task.Delay(800);
             var composer = bar.ComposerPixels;
             composer.Offset(-screen.X, -screen.Y);
-            var (shown, leftOut, least, most) = await Compare(screen, composer, "capture-bar", Rounds);
-            string probe = leftOut == Rounds ? "" : " · " + await Probe(bar, screen, composer);
-            Checks.Check(shown == Rounds && leftOut == Rounds && Affinity(bar) == 0,
-                $"The open bar is in every screenshot another app takes and left out of every one Airglide takes " +
-                $"({shown}/{Rounds} show it, {leftOut}/{Rounds} leave it out; covered at least {least:P0} and at most {most:P0}){probe}");
-            bar.Hide();
-
-            settings = new Settings(new Preferences(), new Voice(), false) { WindowStartupLocation = WindowStartupLocation.Manual,
-                Left = screen.Left / dpi + 40, Top = screen.Top / dpi + 40, Width = 720, Height = 460 };
-            settings.Show();
-            await Task.Delay(900);
-            (shown, leftOut, least, most) = await Compare(screen, Inside(settings, screen, 40), "capture-settings", Rounds);
-            probe = leftOut == Rounds ? "" : " · " + await Probe(settings, screen, Inside(settings, screen, 40));
-            Checks.Check(shown == Rounds && leftOut == Rounds && Affinity(settings) == 0,
-                $"The Settings window is in every screenshot another app takes and left out of every one Airglide takes " +
-                $"({shown}/{Rounds} and {leftOut}/{Rounds}; covered at least {least:P0} and at most {most:P0}){probe}");
-            settings.Close();
-            settings = null;
-
-            welcome = new AccessSetup(() => { }, defaults: new UserDefaults(defaults)) { Topmost = true,
-                WindowStartupLocation = WindowStartupLocation.Manual, Left = screen.Left / dpi + 40, Top = screen.Top / dpi + 40 };
-            welcome.Show();
-            await Task.Delay(900);
-            using (var plain = Screenshot(screen))
+            int refused = Desktop.ExclusionError;
+            Checks.Check(Desktop.Excluded(Handle(bar)), "The bar asks Windows to stay out of captures" +
+                (refused == 0 ? "" : $" (Windows refused here with error {refused}, so captures on this desktop show it)"));
+            if (refused == 0)
             {
-                var inside = Inside(welcome, screen, 40);
-                double share = Covered(plain, inside);
-                Checks.Check(share > 0.6 && Affinity(welcome) == 0,
-                    $"The first-run window is in a screenshot another app takes (covered {share:P0})");
+                using var own = await OwnCapture(screen);
+                double share = Covered(own, composer);
+                Checks.Check(share < 0.1, $"The screenshot Airglide sends a model leaves the open bar out (it covers {share:P0} of its place)");
             }
+            else Checks.Skip($"Windows refuses to leave windows out of captures on this desktop (error {refused}), so the model's screenshot shows the bar here");
+            bar.Hide();
+            await Captured(new Settings(new Preferences(), new Voice(), false) { Width = 720, Height = 460 }, "capture-settings", screen,
+                "The Settings window");
+            await Captured(new AccessSetup(() => { }, defaults: new UserDefaults(defaults)), "capture-first-run", screen, "The first-run window");
+            await Captured(new RulesView(bar.Session.RuleStore) { Width = 720, Height = 460 }, "capture-rules", screen, "The Rules window");
         }
         finally
         {
             Desktop.Recordable = recordable;
-            settings?.Close();
-            welcome?.Close();
             bar.Dispose();
             bar.Hide();
             backdrop.Close();

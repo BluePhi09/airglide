@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File .\Get-Media.ps1 -Movie
 
 “Open the editor” selects a file if you omit the movie path. Try “move the playhead to four seconds”, “cut there”, “zoom in a little”, “go ten more”, “set saturation to 150”, “set exposure to one”, “actually go back”, “turn the volume up by two”, “export this as Solar Flare”, “play it”. Cut trims the beginning. Undo reverses the last edit. The preview is a processed still at the playhead. Play opens the latest export or renders a preview. MP4s go in the Airglide folder in your user profile and repeated names get numeric suffixes.
 
-Replay a mono 16 kHz 16-bit PCM WAV through the same pause detector and Whisper decoder. Press **Ctrl+D** after launching. Omit the file option for the default microphone. Use `--whisper "C:\Models\ggml-base.en.bin"` to override the model. Use `--demo` for preview, `--animate` to force animation when Windows reduces motion, and `--recordable` to keep the bar and settings in the screenshots Airglide takes itself, so a screen recording never misses them.
+Replay a mono 16 kHz 16-bit PCM WAV through the same pause detector and Whisper decoder. Press **Ctrl+D** after launching. Omit the file option for the default microphone. Use `--whisper "C:\Models\ggml-base.en.bin"` to override the model. Use `--demo` for preview, `--animate` to force animation when Windows reduces motion, and `--recordable` to include the bar, pointer and overlays in screen recordings and screen captures.
 
 ```powershell
 .\Airglide.exe --voice-file "C:\Media\commands.wav"
@@ -61,7 +61,7 @@ Use the grid button or tray → **Models and voice**. Choose a provider and comp
 - **Windows tools** uses a text-only Chat Completions endpoint. The planner can request chart, document, reveal, calculation and answer operations, which execute directly, and the reviewed actions below. Use `--local` for the loopback profile on port 8080 with model ID local.
 - **Custom JSON** supports a header, optional Bearer prefix, nested template and dot-separated response path such as results.0.text. Whole-string placeholders are $model, $prompt, $jpeg and $dataURL. A blank path reads the root. Return an action object or a string containing it.
 
-Vision requests send the selected display as JPEG, app names, up to 48 visible front-window control labels and roles when available, recent context and this turn’s actions to the endpoint. Airglide leaves its bar, pointer, overlays and settings out of the screenshots it takes itself, only while it takes them, unless recordable. Your own screenshots and recordings show Airglide's windows, though a recording can miss the bar for a moment while Airglide takes a screenshot. A model returns one JSON action at a time.
+Vision requests send the selected display as JPEG, app names, up to 48 visible front-window control labels and roles when available, recent context and this turn’s actions to the endpoint. Airglide asks Windows to leave its bar, pointer and overlays out of screen captures unless recordable, so the screenshots it sends show the desktop itself. Settings, the first-run window and Airglide's other windows can be captured like any window. Windows capture support varies, and some virtual machines capture everything. When a screenshot leaves the bar out, tray → **Copy Last Status** copies what it said. A model returns one JSON action at a time.
 
 ```json
 {"action":"highlight","x":0.2,"y":0.35,"width":0.3,"height":0.12,"message":"Select this row."}

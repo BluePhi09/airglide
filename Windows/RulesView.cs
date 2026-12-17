@@ -77,7 +77,6 @@ sealed partial class RulesView : Window
         FontSize = 14;
         FontFamily = new("Segoe UI");
         Topmost = true;
-        SourceInitialized += (_, _) => Desktop.Exclude(new System.Windows.Interop.WindowInteropHelper(this).Handle);
 
         saveButton = Btn("Add Rule", SaveDraft);
         saveButton.Background = Ink("#15171C");
