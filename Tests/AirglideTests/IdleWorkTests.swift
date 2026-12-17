@@ -1,8 +1,61 @@
 import XCTest
 @testable import Airglide
 
-/// Work that runs while nothing happens: the loop that keeps coaching on its controls.
+/// Work that runs while nothing happens: how often the mark draws, and the loop that keeps coaching on its controls.
 final class IdleWorkTests: XCTestCase {
+    func testTheMarkDrawsCalmlyWhileItWaitsAndAtEveryFrameWhileItWorksOrHears() {
+        XCTAssertEqual(MarkPace.of(state: .idle, listening: false), .calm)
+        XCTAssertEqual(MarkPace.of(state: .review, listening: false), .calm)
+        XCTAssertEqual(MarkPace.of(state: .error, listening: false), .still)
+        for state in [MarkState.listening, .working, .retrying, .speaking] {
+            XCTAssertEqual(MarkPace.of(state: state, listening: false), .everyFrame, "\(state)")
+        }
+        // The heard sound level bends the mark in every state.
+        for state in [MarkState.idle, .review, .error, .listening, .working, .retrying, .speaking] {
+            XCTAssertEqual(MarkPace.of(state: state, listening: true), .everyFrame, "\(state)")
+        }
+    }
+
+    func testTheWaitingMarkBreathesAsFastAtTheCalmPaceAsAtEveryFrame() {
+        let start = Date(timeIntervalSinceReferenceDate: 1000)
+        var everyFrame = MarkClock(initialPhase: 0.3)
+        var calm = MarkClock(initialPhase: 0.3)
+        everyFrame.advance(to: start, state: .idle, rawLevel: 0, reduceMotion: false)
+        calm.advance(to: start, state: .idle, rawLevel: 0, reduceMotion: false)
+        // Three seconds at 120 frames a second.
+        for frame in 1...360 {
+            everyFrame.advance(to: start.addingTimeInterval(Double(frame) / 120), state: .idle, rawLevel: 0,
+                               reduceMotion: false)
+        }
+        // The same three seconds in calm frames, with every fifth one skipped as a busy display may.
+        var step = 0
+        var shown = 0
+        while step < 120 {
+            step = min(120, step + (shown % 5 == 4 ? 2 : 1))
+            shown += 1
+            calm.advance(to: start.addingTimeInterval(Double(step) * MarkPace.calmInterval), state: .idle, rawLevel: 0,
+                         reduceMotion: false)
+        }
+        XCTAssertEqual(everyFrame.phase, 0.3 + 3 * MarkState.idle.angularVelocity, accuracy: 1e-9)
+        XCTAssertEqual(calm.phase, everyFrame.phase, accuracy: 1e-9)
+        XCTAssertEqual(calm.smoothedActivity, everyFrame.smoothedActivity, accuracy: 1e-9)
+        XCTAssertLessThanOrEqual(2 * MarkPace.calmInterval, MarkClock.maxStep)
+    }
+
+    func testAStillMarkSettlesBeforeItStopsDrawing() {
+        // Sound bends the mark until the level has decayed, which takes well under the settle time.
+        var clock = MarkClock()
+        let start = Date(timeIntervalSinceReferenceDate: 1000)
+        clock.advance(to: start, state: .error, rawLevel: 0.8, reduceMotion: false)
+        let settle = Double(MarkPace.settleTime.components.seconds)
+        var elapsed = 0.0
+        while elapsed < settle {
+            elapsed += MarkPace.calmInterval
+            clock.advance(to: start.addingTimeInterval(elapsed), state: .error, rawLevel: 0, reduceMotion: false)
+        }
+        XCTAssertLessThan(clock.smoothedLevel, 0.001)
+    }
+
     @MainActor
     func testCoachingIsFollowedOnlyWhileSomeIsOnScreen() async {
         let store = AnnotationStore()

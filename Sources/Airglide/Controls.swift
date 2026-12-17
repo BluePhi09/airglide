@@ -483,6 +483,8 @@ private struct AnimatedMark: View {
     let listening: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var box: MarkClockBox
+    /// Set once a still mark has settled, which stops its frames.
+    @State private var settled = false
 
     init(meter: VoiceMeter, state: MarkState, phaseOffset: Double, listening: Bool) {
         self.meter = meter
@@ -493,7 +495,9 @@ private struct AnimatedMark: View {
     }
 
     var body: some View {
-        TimelineView(.animation(paused: reduce)) { timeline in
+        let pace = MarkPace.of(state: state, listening: listening)
+        TimelineView(.animation(minimumInterval: pace == .everyFrame ? nil : MarkPace.calmInterval,
+                                paused: reduce || (pace == .still && settled))) { timeline in
             let _ = IdleReport.fired("mark")
             let _ = box.clock.advance(
                 to: timeline.date,
@@ -508,6 +512,12 @@ private struct AnimatedMark: View {
                 state: state
             )
             .shadow(color: .black.opacity(0.19), radius: 3, y: 2)
+        }
+        .task(id: pace) {
+            settled = false
+            guard pace == .still else { return }
+            do { try await Task.sleep(for: MarkPace.settleTime) } catch { return }
+            settled = true
         }
         .onAppear { IdleReport.running("mark", true) }
         .onDisappear { IdleReport.running("mark", false) }

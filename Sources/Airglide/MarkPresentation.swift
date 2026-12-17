@@ -109,6 +109,35 @@ struct MarkClock: Equatable, Sendable {
     }
 }
 
+/// How often the mark draws a new frame. Its picture changes only with time while it waits, and slowly, so the frames
+/// a display can show beyond a calm rate show the same picture again.
+enum MarkPace: Equatable, Sendable {
+    /// A frame for every frame the display shows: the mark moves fast, or bends with the voice as it is heard.
+    case everyFrame
+    /// No more than one frame each `calmInterval`.
+    case calm
+    /// No new frame once `settleTime` has passed: nothing the mark shows can change, so it stays as it is.
+    case still
+
+    /// At most 40 frames a second: every second frame at 60 Hz, every third at 120 Hz. Even across a skipped frame,
+    /// two frames come no further apart than `MarkClock.maxStep`, so the mark moves exactly as far each second as it
+    /// does at every frame. Waiting, it moves no more than 6 points a second, a fifth of a point between two frames.
+    static let calmInterval: Double = 1.0 / 40
+    /// Long enough for the sound level and activity to settle before the mark stops drawing.
+    static let settleTime: Duration = .seconds(1)
+
+    static func of(state: MarkState, listening: Bool) -> MarkPace {
+        // The heard sound level bends the mark as fast as the voice changes.
+        if listening { return .everyFrame }
+        switch state {
+        case .idle, .review: return .calm
+        // Without sound the error mark keeps one shape.
+        case .error: return .still
+        case .listening, .working, .retrying, .speaking: return .everyFrame
+        }
+    }
+}
+
 struct StatusPresentation: Equatable, Sendable {
     let state: MarkState
     let caption: String
