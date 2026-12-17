@@ -703,7 +703,7 @@ sealed class Session
         string prompt = InApp(new DisplayRequest(request.Prompt).Prompt);
         if (prompt.Length == 0) return false;
         if (NamedClick.Parse(prompt) != null || TargetQuery.Parse(prompt)?.Intent == TargetQuery.IntentKind.Locate ||
-            FocusedEdit.Parse(prompt) != null || Tools.Direct(prompt) != null || Edit.Parse(prompt, null) != null ||
+            FocusedEdit.Parse(prompt) != null || Local(prompt, Settings) != null || Edit.Parse(prompt, null) != null ||
             Shortcut.Parse(prompt) != null) return true;
         if (ConversationTool.From(prompt, Current, true) != null) return true;
         try { return AppTarget.ResolveResult(prompt, Apps?.Invoke()).Target != null; }
@@ -895,6 +895,11 @@ sealed class Session
     }
 
     /// What the bar says when a request needs a model and none is chosen.
+    /// What runs without asking a model: the tools' direct grammar and, when there is no model at all,
+    /// a summary of the last chart in its own numbers.
+    static Step? Local(string prompt, Profile? config) =>
+        Tools.Direct(prompt) ?? (config == null && ChartSummary.Asks(prompt) ? new Step("summary") : null);
+
     public const string NeedsModel = "Choose a model in Manage Models to do that. Without a model, try “close this tab”, “scroll down”, “click Save” or “open Notepad”.";
 
     static readonly Regex correction = new(@"(?i)^(?:actually\b|no,|instead\b|wait,|correction\b|i meant\b|不要|改成)[,:\s]*");
@@ -977,7 +982,7 @@ sealed class Session
             }
         }
         var config = Settings;
-        var direct = preview ? null : Tools.Direct(prompt);
+        var direct = preview ? null : Local(prompt, config);
         bool local = config == null || config.Kind == Profile.Tools;
         bool nativeActions = local || config!.UsesScreen && config.AllowActions;
         var edit = secondary || preview ? null : FocusedEdit.Parse(prompt);
@@ -1967,7 +1972,7 @@ sealed class Session
             {
                 Step command;
                 var chosen = origin;
-                if (Tools.Direct(prompt) is { } native) command = native;
+                if (Local(prompt, config) is { } native) command = native;
                 else if (config != null)
                 {
                     string request = RuleStore.ModelRequest(prompt, taskID: worker.Id.ToString());

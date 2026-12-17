@@ -230,11 +230,11 @@ public class ToolsTests
         Assert.Equal("Short reply", tools.KeepAnswer(new Step("answer", Text: "Short reply")));
         Assert.Equal("Try a chart, a document or a calculation.", tools.KeepAnswer(new Step("answer")));
 
-        Assert.Equal("Make a chart first.", Assert.Throws<UserIssue>(() => tools.Summary()).Message);
+        Assert.Equal("Make a chart first, then ask for a summary.", Assert.Throws<UserIssue>(() => tools.Summary()).Message);
         var chart = tools.Chart(new Step("bar", Title: "Visitors", Labels: new[] { "Mon", "Tue" }, Values: new[] { 40d, 90d }));
         tools.KeepChart(new Step("bar"), chart, new byte[] { 1, 2, 3 });
         var summary = tools.Summary();
         Assert.Equal(("document", "Visitors"), (summary.Action, summary.Title));
-        Assert.StartsWith("Tue leads at 90. Total: 130.", summary.Text);
+        Assert.StartsWith("Two values add up to 130.\nHighest: Tue, 90", summary.Text);
     }
 }
