@@ -100,6 +100,31 @@ private struct WorkerCursor: View {
     }
 }
 
+/// Keeps coaching arrows on the controls they point at while any coaching shows. Its loop starts when coaching
+/// appears and ends when the last of it goes, so nothing runs while none shows.
+private struct CoachingFollow: View {
+    @ObservedObject var store: AnnotationStore
+    let session: Session
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .task(id: store.annotations.isEmpty) {
+                guard !store.annotations.isEmpty else { return }
+                IdleReport.running("coaching anchor loop", true)
+                defer { IdleReport.running("coaching anchor loop", false) }
+                await store.follow(check: {
+                    let display = session.desktop
+                    let state = Workspace(display)
+                    let controls = await NativeControl.scan(pid: state.front, display: display.bounds)
+                    guard !Task.isCancelled, session.desktop.id == display.id else { return }
+                    store.reconcileAnchors(controls: controls, display: display.bounds,
+                                           frontmostBundleID: state.frontBundle, accessGranted: AXIsProcessTrusted())
+                })
+            }
+    }
+}
+
 private struct Annotations: View {
     @ObservedObject var session: Session
 
@@ -108,22 +133,7 @@ private struct Annotations: View {
             Color.clear
             CoachingOverlayView(store: session.annotations, screen: session.desktop.bounds.size)
                 .allowsHitTesting(false)
-                .task {
-                    IdleReport.running("coaching anchor loop", true)
-                    defer { IdleReport.running("coaching anchor loop", false) }
-                    while !Task.isCancelled {
-                        do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
-                        IdleReport.fired("coaching anchor loop")
-                        guard !session.annotations.annotations.isEmpty else { continue }
-                        let display = session.desktop
-                        let state = Workspace(display)
-                        let controls = await NativeControl.scan(pid: state.front, display: display.bounds)
-                        guard !Task.isCancelled, session.desktop.id == display.id else { continue }
-                        session.annotations.reconcileAnchors(controls: controls, display: display.bounds,
-                                                             frontmostBundleID: state.frontBundle,
-                                                             accessGranted: AXIsProcessTrusted())
-                    }
-                }
+            CoachingFollow(store: session.annotations, session: session)
             ForEach(session.assistants) { worker in
                 WorkerCursor(worker: worker)
             }

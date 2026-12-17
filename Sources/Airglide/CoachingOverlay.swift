@@ -675,6 +675,23 @@ final class AnnotationStore: ObservableObject {
     }
 }
 
+extension AnnotationStore {
+    /// How often coaching on screen is checked against the controls it points at.
+    static let followInterval: Duration = .milliseconds(700)
+
+    /// Moves coaching arrows with the controls they point at: `check` runs every `followInterval` while any coaching
+    /// is on screen. With none it returns at once, so nothing wakes Airglide while no coaching shows.
+    func follow(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                check: () async -> Void) async {
+        while !Task.isCancelled, !annotations.isEmpty {
+            do { try await sleep(Self.followInterval) } catch { return }
+            guard !Task.isCancelled, !annotations.isEmpty else { return }
+            IdleReport.fired("coaching anchor checks")
+            await check()
+        }
+    }
+}
+
 struct CoachingOverlayView: View {
     @ObservedObject var store: AnnotationStore
     let screen: CGSize
