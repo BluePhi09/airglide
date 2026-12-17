@@ -31,6 +31,14 @@ static class HeardChecks
             bar.Session.Status = bar.Session.Status;
             Checks.Check(second.StartsWith($"Heard “{words}” · ") && second != first && fading && bar.HeardAnnounced == announced + 2,
                 $"Two identical failures in a row read differently and fade in again, and a screen reader hears each once ({second})");
+            // The tray's Copy Last Status puts the same words and status on the clipboard, for a bug report.
+            string note = bar.CopyStatus(), pasted = "";
+            try { pasted = Clipboard.GetText(); } catch (System.Runtime.InteropServices.ExternalException) { }
+            Checks.Check(pasted == note && note.StartsWith("Airglide ") && note.Contains($"\nHeard “{words}”") &&
+                note.Contains("\nStatus: " + Session.NeedsModel) && note.Contains("\nModel: none, local commands only") &&
+                note.Contains("\nReply: I can read your message") && note.Contains("\nTime: "),
+                "Copy Last Status puts the version, Windows, the model, the heard words, the status and the time on the clipboard · " +
+                note.Replace(Environment.NewLine," | "));
             bar.Dismiss();
             Checks.Check(bar.HeardShown == "" && bar.Badge == "","Dismissing the status takes the heard words with it");
         }

@@ -110,71 +110,11 @@ sealed partial class Desktop
 
     [StructLayout(LayoutKind.Sequential)] struct Gui { public int Size,Flags; public nint Active,Focus,Capture,Menu,Move,Caret; public Bounds Rect; }
     static int Pid(nint window) { GetWindowThreadProcessId(window,out int pid); return pid; }
-
-    // Airglide's own bars, pointer, overlays and settings. They are left out of the screenshots Airglide takes itself,
-    // only while it takes them, so the person's own screenshots and recordings still show them.
-    static readonly HashSet<nint> own = new();
-    static int copying;
-
-    /// With --recordable nothing is left out, not even from Airglide's own screenshots. Checks switch it.
-    public static bool Recordable { get; internal set; } = Environment.GetCommandLineArgs().Contains("--recordable");
-
-    /// Leaves a window of Airglide's out of the screenshots Airglide takes. Other apps still capture it.
     public static void Exclude(nint window)
     {
-        lock (own)
-        {
-            own.Add(window);
-            if (copying > 0) SetWindowDisplayAffinity(window,0x11);
-        }
+        if (!Environment.GetCommandLineArgs().Contains("--recordable")) SetWindowDisplayAffinity(window,0x11);
     }
-
-    /// True for a window that Airglide's own screenshots leave out.
-    internal static bool LeftOut(nint window) { lock (own) return own.Contains(window); }
-
-    /// Copies the screen with Airglide's own windows left out of that copy only. The windows are changed on the
-    /// interface thread, which owns them, and copies that overlap put them back once the last one is done.
-    public static async Task<T> WithoutOwnWindows<T>(Func<T> copy, CancellationToken token = default)
-    {
-        bool counted = await OnInterface(() =>
-        {
-            if (Recordable) return false;
-            lock (own)
-            {
-                own.RemoveWhere(window => !IsWindow(window));
-                if (copying++ == 0) foreach (nint window in own) SetWindowDisplayAffinity(window,0x11);
-                return true;
-            }
-        });
-        try
-        {
-            return await Task.Run(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                // The next frame Windows composes is the first without them.
-                if (counted) DwmFlush();
-                return copy();
-            },token);
-        }
-        finally
-        {
-            if (counted) await OnInterface(() =>
-            {
-                lock (own) if (--copying == 0) foreach (nint window in own) SetWindowDisplayAffinity(window,0);
-                return true;
-            });
-        }
-    }
-
-    static async Task<T> OnInterface<T>(Func<T> work)
-    {
-        var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher == null || dispatcher.CheckAccess()) return work();
-        return await dispatcher.InvokeAsync(work);
-    }
-
     [DllImport("user32")] static extern bool SetWindowDisplayAffinity(nint window,uint affinity);
-    [DllImport("dwmapi")] static extern int DwmFlush();
     [DllImport("user32")] static extern int GetWindowLong(nint window,int index);
     [DllImport("user32")] static extern int SetWindowLong(nint window,int index,int value);
     [DllImport("user32")] static extern bool IsIconic(nint handle);
