@@ -47,37 +47,60 @@ static class HeardChecks
             bar.Dispose();
             bar.Hide();
         }
+    }
+}
 
+static partial class ProviderChecks
+{
+    // Windows reads a request aloud into a recording, its recognizer hears it, and the bar shows the words it wrote:
+    // once with a loopback model that replies, then again without a model, which matches nothing.
+    [Check]
+    static async Task TheBarShowsTheWordsTheWindowsRecognizerHeard()
+    {
         if (!Speech.IsAvailable) { Checks.Skip("No Windows speech recognizer is installed here, so no heard words were shown from speech"); return; }
-        string? recording = VoiceChecks.Say("Can you hear me?","Please describe the weather in Paris today.");
+        const string sentence = "Please describe the weather in Paris today.";
+        string? recording = VoiceChecks.Say(sentence);
         if (recording == null) { Checks.Skip("Windows has no voice to read a recording here, so no heard words were shown from speech"); return; }
+        const string answer = """
+            {"choices":[{"finish_reason":"stop","message":{"content":"{\"action\":\"done\",\"message\":\"A fixture reply.\"}"}}]}
+            """;
+        using var server = new Loopback((_,_) => (200,answer,null,0));
+        var text = new Profile { Kind=Profile.Chat, Endpoint=server.Origin+"/v1/chat/completions", Model="fixture-text",
+            ScreenContext=false, KeyScope=Guid.NewGuid() };
         Bar.Recording = recording;
-        var listening = new Bar(new());
+        var bar = new Bar(new());
         Bar.Recording = null;
-        var session = listening.Session;
+        var session = bar.Session;
         try
         {
-            listening.Open(expand:false);
+            Vault.Save(text.Account,"heard-fixture-key");
+            bar.Open(expand:false);
+            session.LaunchSettings = text;
             session.ToggleMic();
-            bool replied = await Checks.Until(() => listening.Reads == "Yes, I can hear you" && listening.HeardShown.Length > 0,40000);
-            string heard = session.LastHeard?.Words ?? "", success = listening.HeardShown;
+            bool replied = await Checks.Until(() => bar.Reads.Contains("fixture reply") && bar.HeardShown.Length > 0 && !session.Running,40000);
+            string heard = session.LastHeard?.Words ?? "", success = bar.HeardShown;
             await Task.Delay(300);
-            if (replied) SessionPictures.Picture("heard-line-reply",listening.Team);
-            Checks.Check(replied && heard.Contains("hear me",StringComparison.OrdinalIgnoreCase) && success.StartsWith($"Heard “{heard}” · "),
-                $"A request the Windows recognizer heard shows its words above the reply ({success} · {listening.Reads})");
-            bool failed = await Checks.Until(() => session.LastHeard is { } next && next.Words != heard && !session.Running &&
-                listening.Badge.Length > 0 && listening.Badge != "Listening",40000);
-            string failure = listening.HeardShown;
+            if (replied) SessionPictures.Picture("heard-line-reply",bar.Team);
+            Checks.Check(replied && heard.Contains("weather",StringComparison.OrdinalIgnoreCase) && success.StartsWith($"Heard “{heard}” · "),
+                $"A request the Windows recognizer heard shows its words above the reply ({success} · {bar.Reads})");
+            session.StopVoice();
+            session.LaunchSettings = null;
+            int before = session.Requests;
+            session.ToggleMic();
+            bool failed = await Checks.Until(() => session.Requests > before && session.LastHeard != null && !session.Running &&
+                bar.Badge == Session.NeedsModel,40000);
+            string failure = bar.HeardShown;
             await Task.Delay(300);
-            if (failed) SessionPictures.Picture("heard-line-failure",listening.Team);
-            Checks.Check(failed && failure.StartsWith($"Heard “{session.LastHeard!.Words}” · ") && listening.Badge == Session.NeedsModel,
-                $"A request the Windows recognizer heard that matches nothing shows its words above the failure ({failure} · {listening.Badge})");
+            if (failed) SessionPictures.Picture("heard-line-failure",bar.Team);
+            Checks.Check(failed && failure.StartsWith($"Heard “{session.LastHeard!.Words}” · "),
+                $"The same words heard without a model show what was heard above the way forward ({failure} · {bar.Badge})");
         }
         finally
         {
             session.StopVoice();
-            listening.Dispose();
-            listening.Hide();
+            Vault.Save(text.Account,"");
+            bar.Dispose();
+            bar.Hide();
             File.Delete(recording);
         }
     }
