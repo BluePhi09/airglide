@@ -987,6 +987,7 @@ func typeRequest(_ text: String) -> Bool {
     if field == nil {
         // The field was there before typing and is gone now: say what the app and the screen show, to tell a bar that
         // closed from an app that stopped answering.
+        printKeyReport()
         print("sweep: the command field was shown before typing and is gone after it: the lookup took "
               + "\(Int(Date().timeIntervalSince(lookup) * 1000)) ms; Airglide answers: \(airglideAnswer()); the mark reads "
               + "\"\(markLabel())\"; front app \(frontApp()); Airglide active \(NSRunningApplication(processIdentifier: pid)?.isActive == true); "
@@ -1240,12 +1241,13 @@ enum AppLog {
     static var offset = 0
 }
 
-/// The app's key report lines written since the last call, printed under the step that caused them.
+/// The app's key and request report lines written since the last call, printed under the step that caused them.
 func printKeyReport() {
     guard let shots, let data = FileManager.default.contents(atPath: "\(shots)/app.log"), data.count > AppLog.offset else { return }
     let text = String(decoding: data.subdata(in: AppLog.offset..<data.count), as: UTF8.self)
     AppLog.offset = data.count
-    for line in text.split(separator: "\n") where line.contains("key report:") {
+    // The request report says when a request began and ended, and who stopped it or hid the bar, as a screen change.
+    for line in text.split(separator: "\n") where line.contains("key report:") || line.contains("request report:") {
         print("    \(line.prefix(1400))")
     }
 }
