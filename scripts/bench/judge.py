@@ -46,18 +46,40 @@ def typed_by_keys(inputs, app):
                    and (app is None or same(i["app"], app)))
 
 
+KEY_NAMES = {"leftbracket": "[", "rightbracket": "]", "equal": "=", "minus": "-", "period": ".", "comma": ",",
+             "slash": "/", "semicolon": ";", "quote": "'", "grave": "`", "backslash": "\\", "esc": "escape",
+             "enter": "return", "plus": "="}
+MODIFIERS = {"cmd": "cmd", "command": "cmd", "shift": "shift", "opt": "opt", "option": "opt", "alt": "opt",
+             "ctrl": "ctrl", "control": "ctrl"}
+# A page-down or page-up key moves the page the way scrolling does.
+SCROLL_KEYS = {"pagedown": "down", "pageup": "up"}
+
+
+def shortcut_key(text):
+    """The same shortcut written any way: modifiers in any order, a key by its name or its character."""
+    parts = [p for p in (text or "").lower().replace(" ", "").split("+") if p]
+    if not parts:
+        return (frozenset(), "")
+    return (frozenset(MODIFIERS.get(p, p) for p in parts[:-1]), KEY_NAMES.get(parts[-1], parts[-1]))
+
+
 def input_matches(want, inputs):
     for got in inputs:
-        if want.get("kind") and want["kind"] != got["kind"]:
+        kind, value_got = got["kind"], got["value"]
+        if want.get("kind") == "scroll" and kind == "key" and value_got in SCROLL_KEYS:
+            kind, value_got = "scroll", SCROLL_KEYS[value_got]
+        if want.get("kind") and want["kind"] != kind:
             continue
         if want.get("app") and not same(want["app"], got["app"]):
             continue
         value = want.get("value")
         if value is None:
             return True
-        if got["kind"] == "type" and value.lower() in got["value"].lower():
+        if kind == "type" and value.lower() in value_got.lower():
             return True
-        if same(value, got["value"]):
+        if kind in ("shortcut", "key") and shortcut_key(value) == shortcut_key(value_got):
+            return True
+        if same(value, value_got):
             return True
     if want.get("kind") == "type" and want.get("value"):
         return want["value"].lower() in typed_by_keys(inputs, want.get("app")).lower()
