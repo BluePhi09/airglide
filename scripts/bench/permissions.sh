@@ -42,12 +42,17 @@ probe() {
 }
 
 probe shell-before shell
-probe open-before open
 
 if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${CI:-}" != true ]; then
+    probe open-before open
     echo "Not a GitHub Actions runner: nothing granted."
     exit 0
 fi
+
+# The first screen capture shows an alert that would stay in front of every request; answer it as a person would.
+swiftc -O -o "$out/allow" scripts/bench/allow-capture-alert.swift && "$out/allow" 15
+rm -f "$out/allow"
+probe open-before open
 
 bundle=$(defaults read "$app/Contents/Info" CFBundleIdentifier)
 system_db="/Library/Application Support/com.apple.TCC/TCC.db"

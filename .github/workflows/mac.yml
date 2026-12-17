@@ -79,22 +79,10 @@ jobs:
       - name: Build the app
         run: ./build.sh
       # Apps quit between requests and must not reopen old windows or stop at a first-run page when they start again.
-      # The screen capture alert of macOS 15 and later would otherwise stay in front of every request.
       - name: Prepare the desktop
+        timeout-minutes: 2
         run: |
           defaults write -g ApplePersistenceIgnoreState -bool true
-          python3 - <<'EOF'
-          import datetime, os, plistlib
-          path = os.path.expanduser("~/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist")
-          os.makedirs(os.path.dirname(path), exist_ok=True)
-          approvals = plistlib.load(open(path, "rb")) if os.path.exists(path) else {}
-          app = os.path.abspath("dist/Airglide.app")
-          for key in (app + "/Contents/MacOS/Airglide", app, "io.github.castor639.airglide"):
-              approvals[key] = datetime.datetime(3024, 1, 1)
-          plistlib.dump(approvals, open(path, "wb"))
-          print("screen capture approvals:", sorted(approvals))
-          EOF
-          killall replayd 2>/dev/null || true
           open -g -a "Google Chrome" --args --no-first-run --no-default-browser-check --use-mock-keychain || true
           sleep 5
       - name: Check what macOS lets the app do
