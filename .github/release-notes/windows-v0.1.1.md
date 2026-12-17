@@ -66,6 +66,7 @@ start with `Airglide.exe --timings` and airglide writes how long each step took 
 - spoken replies need an elevenlabs key, and with them on, airglide sends its replies to elevenlabs.
 - on a non-english windows, voice uses the windows speech recognizer, which mishears more than whisper.
 - after you turn the windows microphone switch on, windows can keep refusing the app that is already running. airglide tries again and then offers to restart itself.
+- the first "open calculator" after starting airglide once took about a minute and a half to answer, although calculator had opened at once. later ones answered in under a second.
 - the build is unsigned, so smartscreen warns before the first run.
 
 **check the zip**
