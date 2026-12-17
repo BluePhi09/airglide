@@ -15,10 +15,10 @@ static class PlacementChecks
     [DllImport("user32")] static extern bool SetForegroundWindow(nint window);
 
     // The part of the top of the display where a click lands on Airglide instead of the window under it.
-    static Drawing.Rectangle Catches(Drawing.Rectangle screen, int depth = 240)
+    static Drawing.Rectangle Catches(Drawing.Rectangle screen, int from = 0, int to = 240)
     {
         int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
-        for (int y = screen.Top; y < screen.Top + depth; y += 2)
+        for (int y = screen.Top + from; y < screen.Top + to; y += 2)
             for (int x = screen.Left; x < screen.Right; x += 2)
             {
                 GetWindowThreadProcessId(WindowFromPoint(new(x, y)), out int pid);
@@ -69,6 +69,50 @@ static class PlacementChecks
     }
 
     [Check]
+    static async Task ADraggedMarkKeepsItsPlaceOnTheNextLaunch()
+    {
+        var bars = new List<Bar>();
+        void Close(Bar bar)
+        {
+            bars.Remove(bar);
+            bar.Dispose();
+            bar.Hide();
+        }
+        async Task<Bar> Launch()
+        {
+            var bar = new Bar(new());
+            bars.Add(bar);
+            bar.Open(expand:false);
+            await Task.Delay(500);
+            return bar;
+        }
+        try
+        {
+            var first = await Launch();
+            double home = first.Left + first.Width / 2;
+            first.Actions.OnDrag!(new CGSize(-1600, 0), true);
+            bool left = first.Docked is PanelDock.TopLeft;
+            Close(first);
+            var next = await Launch();
+            Checks.Check(left && next.Docked is PanelDock.TopLeft && next.Left + next.Width / 2 < home - 200,
+                "A mark dragged to the top left is there again on the next launch on that display");
+            next.Actions.OnResetPosition!();
+            Close(next);
+            var last = await Launch();
+            Checks.Check(last.Docked == null && Math.Abs(last.Left + last.Width / 2 - home) <= 1,
+                "Reset Position puts the mark back at the top center for later launches too");
+        }
+        finally
+        {
+            foreach (var bar in bars.ToArray())
+            {
+                if (bar.Docked != null) bar.Actions.OnResetPosition!();
+                Close(bar);
+            }
+        }
+    }
+
+    [Check]
     static async Task WhatTheBarCoversAtTheTopIsMeasured()
     {
         var screen = Forms.Screen.PrimaryScreen!.Bounds;
@@ -78,14 +122,20 @@ static class PlacementChecks
         Process? edge = null;
         try
         {
+            // Bars other checks left on screen would be measured too.
+            foreach (var other in Application.Current.Windows.OfType<Bar>().Where(other => other.IsVisible).ToList()) other.Hide();
             bar.Open(expand:false);
             await Task.Delay(800);
             var idle = Catches(screen);
             lines.Add($"Idle bar window: {Span(WindowPixels(bar), screen)}; the mark: {Span(bar.MarkPixels, screen)}; clicks land on Airglide at {Span(idle, screen)}");
             bar.Open();
             await Task.Delay(900);
-            var open = Catches(screen);
-            lines.Add($"Open composer: {Span(bar.ComposerPixels, screen)}; the shrunken mark: {Span(bar.MarkPixels, screen)}; clicks land on Airglide at {Span(open, screen)}");
+            var composer = bar.ComposerPixels;
+            var open = Catches(screen, 0, composer.IsEmpty ? 72 : composer.Top - screen.Top);
+            var field = Catches(screen, composer.IsEmpty ? 72 : composer.Top - screen.Top);
+            lines.Add($"Open bar window: {Span(WindowPixels(bar), screen)}; the composer: {Span(composer, screen)}; " +
+                $"clicks land on Airglide at {Span(open, screen)} above it and {Span(field, screen)} from its top down");
+            bar.Session.Fold();
             Checks.Check(!idle.IsEmpty && !open.IsEmpty && idle.Top - screen.Top < 40,
                 "What the bar covers at the top of the display is measured · " + lines[1] + " · " + lines[2]);
 
@@ -114,6 +164,7 @@ static class PlacementChecks
             var (strip, tab, address) = await Task.Run(() => Browser(window));
             lines.Add($"Maximized Edge: tab strip {Span(strip, screen)}; first tab {Span(tab, screen)}; address bar {Span(address, screen)}");
             bar.Open(expand:false);
+            bar.Session.Fold();
             bar.Topmost = false;
             bar.Topmost = true;
             await Task.Delay(800);
@@ -135,5 +186,9 @@ static class PlacementChecks
             if (profile != null) try { await Task.Delay(500); Directory.Delete(profile, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
+}
+partial class Bar
+{
+    internal PanelDock? Docked => dock;
 }
 #endif

@@ -288,6 +288,7 @@ partial class Bar
             FrameClock.Remove(Carry);
             Carry(0);
             UpdatePointer();
+            RememberPlace();
         }
         else FrameClock.Add(Carry);
     }
@@ -311,6 +312,7 @@ partial class Bar
     void ResetPosition()
     {
         dock = null;
+        RememberPlace();
         primary.ArrangeAgents();
     }
 

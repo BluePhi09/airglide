@@ -383,7 +383,11 @@ sealed partial class Bar : Window, IDisposable
     public void Open(bool expand = true)
     {
         desktop.Remember();
-        if (!IsVisible) desktop.Screen = Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds;
+        if (!IsVisible)
+        {
+            desktop.Screen = Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds;
+            RestorePlace();
+        }
         if (this == primary) session.Display = SystemDisplays.Display(Forms.Screen.FromRectangle(desktop.Screen));
         ArrangeAgents();
         Show();
