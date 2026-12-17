@@ -483,11 +483,15 @@ partial class Bar
         badge.Text = state;
         badge.MaxWidth = double.IsNaN(Width) ? 260 : Math.Max(80,Width-140);
         badge.TextWrapping = TextWrapping.Wrap;
+        bool fresh = ShowHeard();
+        // Beside a reply or a review the strip holds only the words that were heard.
+        bool heard = heardLine.Visibility == Visibility.Visible;
+        badge.Visibility = state.Length == 0 && heard ? Visibility.Collapsed : Visibility.Visible;
         stop.Content = logo.Busy ? "" : "";
         stop.ToolTip = logo.Busy ? "Stop this task" : this == primary ? "Dismiss reply" : "Close this Airglide";
         AutomationProperties.SetName(stop,(string)stop.ToolTip);
         var axes = new[]{ScaleTransform.ScaleXProperty,ScaleTransform.ScaleYProperty};
-        if (state.Length == 0)
+        if (state.Length == 0 && !heard)
         {
             if (shown && IsVisible && !Reduce)
             {
@@ -505,7 +509,7 @@ partial class Bar
             status.MinWidth = 0;
             status.Visibility = Visibility.Visible;
         }
-        if (state.Length != 0 && IsVisible)
+        if ((state.Length != 0 || heard) && IsVisible)
         {
             if (!shown)
             {
@@ -519,8 +523,12 @@ partial class Bar
                 }
                 Glide(status,OpacityProperty,1,Motion.Panel,0);
             }
-            else if (changed && !leaving)
+            else if ((changed || fresh) && !leaving)
+            {
                 EaseOut(badge,OpacityProperty,1,Motion.CaptionFadeDuration,Motion.CaptionFadeDelay,0);
+                // A new request's words fade in, even when they and its outcome read as the last ones did.
+                if (fresh) Glide(heardLine,OpacityProperty,1,Motion.Panel,0);
+            }
         }
         UpdatePointer();
         UpdateClose();

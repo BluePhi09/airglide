@@ -616,7 +616,7 @@ static class SessionDesktopChecks
 static class SessionPictures
 {
     // Draws the bars as they sit on the display, over a plain backdrop, at twice the size.
-    static void Picture(string name, IEnumerable<Window> windows)
+    internal static void Picture(string name, IEnumerable<Window> windows)
     {
         var shown = windows.Where(window => window.IsVisible && window.Content is FrameworkElement { ActualWidth: > 0 }).ToList();
         if (shown.Count == 0) { Checks.Skip("No bar was on screen for " + name); return; }

@@ -130,8 +130,8 @@ sealed partial class Bar : Window, IDisposable
         else
         {
             var sounds = new SoundMonitor();
-            session = new Session(new Host(this),new Speech(sounds),prefs,sounds: sounds,
-                inputLane: Desktop.Lane,takeover: Desktop.Takeover) { LaunchSettings = launch, SpeechModel = LocalSpeech.Model };
+            session = new Session(new Host(this),new Speech(sounds,new WindowsSpeechBackend(Recording)),prefs,sounds: sounds,
+                inputLane: Desktop.Lane,takeover: Desktop.Takeover) { LaunchSettings = launch, SpeechModel = Recording == null ? LocalSpeech.Model : () => null };
             StartupTimer.Mark("session built");
         }
         assistant = forked ?? session.Current;
@@ -183,7 +183,7 @@ sealed partial class Bar : Window, IDisposable
         header.Children.Add(composer);
         header.Children.Add(launcher);
         stop = Glyph("\uE71A",StopSelected,"Stop");
-        status = Pill(Row(badge,stop));
+        status = Pill(Row(StatusLines(),stop));
         status.Padding = new(7,0,4,0);
         status.Margin = new(0,4,0,0);
         root.Children.Add(header);
@@ -303,6 +303,7 @@ sealed partial class Bar : Window, IDisposable
             items.Add("Rules…",null,(_,_)=>ShowRules());
             items.Add("Permissions…",null,(_,_)=>Permissions());
             items.Add("Settings…",null,(_,_)=>Configure());
+            items.Add("Copy Last Status",null,(_,_)=>CopyStatus());
             items.Add(new Forms.ToolStripSeparator());
             items.Add("Quit Airglide",null,(_,_)=>{ tray.Visible = false; Application.Current.Shutdown(); });
         };
@@ -529,6 +530,7 @@ sealed partial class Bar : Window, IDisposable
             session.DismissReply(assistant);
             assistant.Error = null;
             assistant.Progress = "";
+            if (heardLine.Visibility == Visibility.Visible) session.LastHeard = null;
             session.Status = "";
             desktop.Clear();
         }

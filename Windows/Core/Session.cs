@@ -123,6 +123,15 @@ sealed class Session
         get => status;
         set { status = value; Publish(); }
     }
+    HeardWords? heard;
+    /// What the recognizer wrote for the last spoken request, until the next request replaces it. Typed requests have none.
+    public HeardWords? LastHeard
+    {
+        get => heard;
+        set { heard = value; Publish(); }
+    }
+    /// Counts requests, so a bar can tell the outcome of a new request from the last one when their words are the same.
+    public int Requests { get; private set; }
     public IReadOnlyList<Worker> Workers => team.Workers;
     /// The running, finished and earlier tasks, for the task list.
     public TaskOverviewSnapshot Snapshot() => team.Snapshot();
@@ -387,6 +396,7 @@ sealed class Session
         UpdatePanels();
         ResolveApproval(false);
         Draft = "";
+        heard = null;
         Status = "";
         Fold();
     }
@@ -666,6 +676,7 @@ sealed class Session
                 return true;
             case VoiceEndpoint.Decision.Hold hold:
                 Draft = hold.Draft;
+                heard = new HeardWords(hold.Draft, Now(), ++Requests);
                 Status = "Finish the request by voice or typing";
                 return true;
             default:
@@ -738,6 +749,9 @@ sealed class Session
     {
         if (string.IsNullOrWhiteSpace(input)) return;
         using var timed = Timing?.Submit(input, spoken);
+        // The words of a spoken request stay on the bar with its outcome. A typed request shows none.
+        Requests++;
+        heard = spoken ? new HeardWords(input, Now(), Requests) : null;
         if (!spoken)
         {
             if (Listening)
@@ -913,6 +927,7 @@ sealed class Session
         var placement = new DisplayRequest(goal);
         bool secondary = placement.Secondary;
         string prompt = InApp(placement.Prompt);
+        if (spoken && !fromQueue && prompt != placement.Prompt && heard != null) heard = heard with { Reading = prompt };
         if (prompt.Length == 0)
         {
             if (secondary) Status = "What should I open on the other screen?";
@@ -1079,6 +1094,7 @@ sealed class Session
             worker.ClearCursor();
         }
         ulong generation = worker.BeginTask(prompt);
+        if (spoken && !fromQueue && heard != null) heard = heard with { Worker = worker.Id };
         Timing?.Begin(worker.Id);
         if (kept != null)
         {
