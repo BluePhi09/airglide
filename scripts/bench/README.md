@@ -75,3 +75,6 @@ each step is reported just before it would reach the desktop and is answered in 
 from a stand-in endpoint on 127.0.0.1 that answers with fixtures, not real model output: "ideal" is the best reply
 the app's own instructions allow, and "messy" is the same reply wrapped the way models often wrap it (a code
 fence, a `<think>` block, a sentence before it, or plain prose). The score never fails the test run.
+Two outcomes exist only there: RIGHT DECISION (r) when the app decided the right step but the result also needs a
+window these tests cannot see, and UNKNOWN STEP (?) when the app decided a kind of step the benchmark does not know
+yet; such a step is listed by its description until the benchmark learns to score it.
