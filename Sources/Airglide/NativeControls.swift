@@ -78,6 +78,14 @@ struct NativeControl: @unchecked Sendable {
         let outerPageFrame: CGRect?
         /// How many elements the read looked at.
         var visited = 0
+        /// For the live index: the deepest level reached, the text fields passed, whether the window was still the
+        /// focused one at the end, the window read, and whether nothing was left unread.
+        var depth = 0
+        var fields: [IndexedField] = []
+        var settled = false
+        var window: AXUIElement?
+        var complete = false
+        var listsLikeAScan = false
     }
 
     private struct QueueEntry {
@@ -87,6 +95,7 @@ struct NativeControl: @unchecked Sendable {
         let containerRole: String?
         let orderIndex: Int?
         let nestedRegionID: String?
+        let depth: Int
     }
 
     // Calculator uses English digit identifiers even when its visible label is numeric.
@@ -152,11 +161,13 @@ struct NativeControl: @unchecked Sendable {
     }
 
     /// Captures a grounded `ScreenContextSnapshot` alongside live `NativeControl` handles for lead wiring.
+    /// With a read from the live index for the same app, its controls stand in for a scan made now.
     @MainActor
     static func captureSnapshot(
         display: Desktop,
         pid: pid_t? = nil,
-        policy: OverlayExclusionPolicy = .airglideDefault
+        policy: OverlayExclusionPolicy = .airglideDefault,
+        index: IndexSnapshot? = nil
     ) async -> (snapshot: ScreenContextSnapshot, controls: [NativeControl]) {
         let workspace = NSWorkspace.shared
         let frontApp = workspace.frontmostApplication
@@ -192,22 +203,32 @@ struct NativeControl: @unchecked Sendable {
         }
 
         let calculator = bundleID == "com.apple.calculator"
-        let scanStarted = ContinuousClock.now
-        let search = Task.detached(priority: .userInitiated) {
-            discoverFull(
-                pid: targetPID,
-                displayID: display.id,
-                display: display.bounds,
-                label: nil,
-                calculator: calculator
-            )
+        let outcome: DiscoveryResult
+        if let index, index.pid == targetPID {
+            var read = DiscoveryResult(controls: index.read.entries.compactMap(\.control),
+                                       nestedRegions: index.read.nestedRegions, windowFrame: index.read.windowFrame,
+                                       windowTitle: index.read.windowTitle, outerPageFrame: index.read.outerPageFrame)
+            read.visited = index.read.visited
+            outcome = read
+        } else {
+            let scanStarted = ContinuousClock.now
+            let search = Task.detached(priority: .userInitiated) {
+                discoverFull(
+                    pid: targetPID,
+                    displayID: display.id,
+                    display: display.bounds,
+                    label: nil,
+                    calculator: calculator
+                )
+            }
+            let found = await withTaskCancellationHandler {
+                await search.value
+            } onCancel: {
+                search.cancel()
+            }
+            Timings.scanned(found.controls.count, elements: found.visited, since: scanStarted)
+            outcome = found
         }
-        let outcome = await withTaskCancellationHandler {
-            await search.value
-        } onCancel: {
-            search.cancel()
-        }
-        Timings.scanned(outcome.controls.count, elements: outcome.visited, since: scanStarted)
 
         let nodes = outcome.controls.enumerated().map { idx, control in
             control.toControlNode(
@@ -241,9 +262,10 @@ struct NativeControl: @unchecked Sendable {
         _ prompt: String,
         display: Desktop,
         pid: pid_t? = nil,
-        policy: OverlayExclusionPolicy = .airglideDefault
+        policy: OverlayExclusionPolicy = .airglideDefault,
+        index: IndexSnapshot? = nil
     ) async -> (resolution: TargetResolution, snapshot: ScreenContextSnapshot, control: NativeControl?) {
-        let capture = await captureSnapshot(display: display, pid: pid, policy: policy)
+        let capture = await captureSnapshot(display: display, pid: pid, policy: policy, index: index)
         guard let query = TargetQuery(prompt) else {
             return (.notFound(reason: "Not a direct control reference."), capture.snapshot, nil)
         }
@@ -393,15 +415,33 @@ struct NativeControl: @unchecked Sendable {
         }
     }
 
+    /// How far a read of the front window may go. A scan made for a request keeps its first 48 controls. The live
+    /// index may keep more, stops at a depth, keeps the text fields it passes, and says whether it read everything.
+    private struct ReadBounds {
+        var controls = 48
+        var depth = Int.max
+        var fields = 0
+        var time: Duration = .milliseconds(700)
+        var tracksCompleteness = false
+
+        static let scan = ReadBounds()
+
+        static func index(time: Duration) -> ReadBounds {
+            ReadBounds(controls: 160, depth: 20, fields: 32, time: time, tracksCompleteness: true)
+        }
+    }
+
     private static func discoverFull(
         pid: pid_t,
         displayID: CGDirectDisplayID,
         display: CGRect,
         label: String?,
-        calculator: Bool
+        calculator: Bool,
+        bounds readBounds: ReadBounds = .scan,
+        stop: () -> Bool = { Task.isCancelled }
     ) -> DiscoveryResult {
-        let deadline = ContinuousClock.now + .milliseconds(700)
-        guard !Task.isCancelled, AXIsProcessTrusted(), let window = focusedWindow(pid) else {
+        let deadline = ContinuousClock.now + readBounds.time
+        guard !stop(), AXIsProcessTrusted(), let window = focusedWindow(pid) else {
             return DiscoveryResult(controls: [], nestedRegions: [], windowFrame: .zero, windowTitle: nil, outerPageFrame: nil)
         }
         let windowFrame = elementBounds(window) ?? .zero
@@ -416,27 +456,45 @@ struct NativeControl: @unchecked Sendable {
                 containerID: nil,
                 containerRole: nil,
                 orderIndex: nil,
-                nestedRegionID: nil
+                nestedRegionID: nil,
+                depth: 0
             )
         ]
         var index = 0
         var results: [NativeControl] = []
+        var fields: [IndexedField] = []
+        var deepest = 0
+        // A child list cut short, a depth not followed, or children left unread for lack of room or time.
+        var clipped = false
+        // A depth or the time cut the walk before it had the 48 controls a scan keeps.
+        var cutEarly = false
         /// The read as it stands, with these controls and the regions given.
         func finished(_ controls: [NativeControl], regions: [NestedMediaRegion]) -> DiscoveryResult {
             var result = DiscoveryResult(controls: controls, nestedRegions: regions, windowFrame: windowFrame,
                                          windowTitle: windowTitle, outerPageFrame: outerPageFrame)
             result.visited = index
+            result.depth = deepest
+            result.fields = fields
             return result
         }
 
-        while index < queue.count, results.count < 48, ContinuousClock.now < deadline {
-            guard !Task.isCancelled else {
+        while index < queue.count, results.count < readBounds.controls, ContinuousClock.now < deadline {
+            guard !stop() else {
                 return finished([], regions: [])
             }
             let entry = queue[index]
             index += 1
             let node = entry.element
-            guard belongs(node, to: pid), let role = visibleRole(node) else { continue }
+            deepest = max(deepest, entry.depth)
+            guard belongs(node, to: pid), let seen = visibility(node) else { continue }
+            if seen.field {
+                // A text field is kept by its role, label and place only, and nothing inside it is read.
+                if fields.count < readBounds.fields, let field = indexedField(node, role: seen.role, display: display) {
+                    fields.append(field)
+                }
+                continue
+            }
+            let role = seen.role
 
             let meta = attributes(node, [kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
                                          kAXPositionAttribute, kAXSizeAttribute])
@@ -500,7 +558,20 @@ struct NativeControl: @unchecked Sendable {
             }
 
             let limit = min(64, 320 - queue.count)
-            guard limit > 0, ContinuousClock.now < deadline, !Task.isCancelled else { continue }
+            guard limit > 0 else {
+                clipped = true
+                continue
+            }
+            guard ContinuousClock.now < deadline, !stop() else {
+                clipped = true
+                if results.count < 48 { cutEarly = true }
+                continue
+            }
+            guard entry.depth < readBounds.depth else {
+                clipped = true
+                if results.count < 48 { cutEarly = true }
+                continue
+            }
 
             let isOrderedContainer = orderedContainerRoles.contains(role)
             let nextContainerID = isOrderedContainer ? (nodeID ?? nodeTitle ?? "\(role)-\(index)") : entry.containerID
@@ -518,6 +589,11 @@ struct NativeControl: @unchecked Sendable {
                                   total <= limit else {
                                 return finished([], regions: nestedRegions)
                             }
+                        } else if readBounds.tracksCompleteness && values.count == limit {
+                            var total = 0
+                            if AXUIElementGetAttributeValueCount(node, key as CFString, &total) != .success || total > limit {
+                                clipped = true
+                            }
                         }
                         let elements = values.prefix(limit).compactMap(asElement)
                         for (childIdx, child) in elements.enumerated() {
@@ -527,7 +603,8 @@ struct NativeControl: @unchecked Sendable {
                                 containerID: nextContainerID,
                                 containerRole: nextContainerRole,
                                 orderIndex: isOrderedContainer ? childIdx : entry.orderIndex,
-                                nestedRegionID: activeNestedRegionID
+                                nestedRegionID: activeNestedRegionID,
+                                depth: entry.depth + 1
                             ))
                         }
                     }
@@ -541,10 +618,17 @@ struct NativeControl: @unchecked Sendable {
         if label != nil && (index < queue.count || queue.count >= 320) {
             return finished([], regions: nestedRegions)
         }
-        guard !Task.isCancelled, let current = focusedWindow(pid), CFEqual(current, window) else {
+        let drained = index >= queue.count
+        guard !stop(), let current = focusedWindow(pid), CFEqual(current, window) else {
             return finished([], regions: nestedRegions)
         }
-        return finished(results, regions: nestedRegions)
+        var result = finished(results, regions: nestedRegions)
+        result.settled = true
+        result.window = window
+        result.complete = readBounds.tracksCompleteness && drained && !clipped
+            && results.count < readBounds.controls && queue.count < 320
+        result.listsLikeAScan = readBounds.tracksCompleteness && !cutEarly && (results.count >= 48 || drained)
+        return result
     }
 
     static func focusedWindow(_ pid: pid_t) -> AXUIElement? {
@@ -559,11 +643,30 @@ struct NativeControl: @unchecked Sendable {
 
     // Never request field contents, selected text, or the value of a control.
     private static func visibleRole(_ node: AXUIElement) -> String? {
+        guard let seen = visibility(node), !seen.field else { return nil }
+        return seen.role
+    }
+
+    /// The role of an element that is not hidden and not a secure field, and whether it is a text field, text area or
+    /// combo box, whose contents are never read.
+    private static func visibility(_ node: AXUIElement) -> (role: String, field: Bool)? {
         guard let info = attributes(node, [kAXRoleAttribute, kAXSubroleAttribute, "AXHidden", "AXVisible"]),
               let role = info[0] as? String, info[1] as? String != kAXSecureTextFieldSubrole,
-              info[2] as? Bool != true, info[3] as? Bool != false,
-              ![kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) else { return nil }
-        return role
+              info[2] as? Bool != true, info[3] as? Bool != false else { return nil }
+        return (role, [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role))
+    }
+
+    /// A text field's role, label and place for the live index. Its value is never asked for.
+    private static func indexedField(_ node: AXUIElement, role: String, display: CGRect) -> IndexedField? {
+        guard let info = attributes(node, [kAXTitleAttribute, kAXDescriptionAttribute, kAXPositionAttribute,
+                                           kAXSizeAttribute, kAXEnabledAttribute]),
+              let frame = bounds(position: info[2], size: info[3]),
+              display.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+        let label = [info[0] as? String, info[1] as? String]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        return IndexedField(role: role, label: label.map { String($0.prefix(64)) }, frame: frame,
+                            enabled: info[4] as? Bool ?? false)
     }
 
     private static let roles: Set<String> = [
@@ -788,5 +891,85 @@ struct NativeControl: @unchecked Sendable {
               origin.x.isFinite, origin.y.isFinite, extent.width.isFinite, extent.height.isFinite,
               extent.width > 0, extent.height > 0 else { return nil }
         return CGRect(origin: origin, size: extent)
+    }
+}
+
+extension NativeControl {
+    /// The live index's read of the app's focused window: the walk a scan makes, under the same rules, allowed more
+    /// controls and stopped at a depth, with the text fields it passes, the focused element's role, whether text is
+    /// selected, and the menu bar's titles when asked. Nil when there is no focused window or the read was stopped.
+    static func indexRead(_ request: IndexReadRequest, stop: () -> Bool) -> IndexRead? {
+        guard request.pid > 0, !OverlayExclusionPolicy.airglideDefault.isExcluded(pid: request.pid),
+              !request.display.isEmpty, !stop() else { return nil }
+        let outcome = discoverFull(pid: request.pid, displayID: resolveDisplayID(for: request.display),
+                                   display: request.display, label: nil, calculator: request.calculator,
+                                   bounds: .index(time: request.time), stop: stop)
+        guard outcome.settled, !stop() else { return nil }
+        let entries = outcome.controls.enumerated().map { index, control in
+            IndexEntry(node: control.toControlNode(id: index + 1, pid: request.pid), surface: control.surface,
+                       control: control)
+        }
+        let focus = focusState(request.pid)
+        return IndexRead(entries: entries, nestedRegions: outcome.nestedRegions, windowFrame: outcome.windowFrame,
+                         windowTitle: outcome.windowTitle, outerPageFrame: outcome.outerPageFrame, fields: outcome.fields,
+                         menus: request.menus ? menuTitles(request.pid) : [], focusedRole: focus.role,
+                         textSelected: focus.selected, visited: outcome.visited, depth: outcome.depth,
+                         complete: outcome.complete, listsLikeAScan: outcome.listsLikeAScan,
+                         offMain: !Thread.isMainThread)
+    }
+
+    /// The role of the element with keyboard focus, and for a text field or text area that is not secure, whether any of
+    /// its text is selected. Only the selection's length is read, never the text.
+    private static func focusState(_ pid: pid_t) -> (role: String?, selected: Bool?) {
+        guard let state = attributes(AXUIElementCreateApplication(pid), [kAXFocusedUIElementAttribute]),
+              let focused = asElement(state[0]),
+              let info = attributes(focused, [kAXRoleAttribute, kAXSubroleAttribute]),
+              let role = info[0] as? String else { return (nil, nil) }
+        guard [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role),
+              info[1] as? String != kAXSecureTextFieldSubrole,
+              let range = attributes(focused, [kAXSelectedTextRangeAttribute]),
+              CFGetTypeID(range[0]) == AXValueGetTypeID() else { return (role, nil) }
+        var selection = CFRange()
+        guard AXValueGetValue(range[0] as! AXValue, .cfRange, &selection) else { return (role, nil) }
+        return (role, selection.length > 0)
+    }
+
+    /// The titles of the app's menu bar items, such as File and Edit, without opening or reading any menu.
+    private static func menuTitles(_ pid: pid_t) -> [String] {
+        guard let state = attributes(AXUIElementCreateApplication(pid), [kAXMenuBarAttribute]),
+              let bar = asElement(state[0]) else { return [] }
+        AXUIElementSetMessagingTimeout(bar, 0.06)
+        var children: CFArray?
+        guard AXUIElementCopyAttributeValues(bar, kAXChildrenAttribute as CFString, 0, 24, &children) == .success,
+              let items = children as? [AnyObject] else { return [] }
+        // The first item is the Apple menu.
+        return items.compactMap(asElement).dropFirst().compactMap { item in
+            guard let title = attributes(item, [kAXTitleAttribute])?[0] as? String, !title.isEmpty else { return nil }
+            return title
+        }
+    }
+
+    /// What one bounded read finds of this control now: whether its window is still the app's focused one and where, and
+    /// whether the control still answers, in that window, enabled, with its role, name and place. The caller fills in
+    /// the front app.
+    func found(pid: pid_t) -> IndexFound {
+        let focused = Self.focusedWindow(pid)
+        var found = IndexFound(frontPID: pid, sameWindow: focused.map { CFEqual($0, window) } ?? false,
+                               windowFrame: focused.flatMap { Self.elementBounds($0) })
+        guard Self.belongs(element, to: pid),
+              let info = Self.attributes(element, [kAXRoleAttribute, kAXEnabledAttribute, kAXWindowAttribute,
+                                                   kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute,
+                                                   kAXDescriptionAttribute, "AXAttributedDescription",
+                                                   kAXIdentifierAttribute]),
+              let role = info[0] as? String else { return found }
+        found.exists = true
+        found.role = role
+        found.enabled = info[1] as? Bool
+        found.inWindow = Self.asElement(info[2]).map { CFEqual($0, window) } ?? false
+        found.frame = Self.bounds(position: info[3], size: info[4])
+        found.name = Self.controlName(title: info[5] as? String, description: info[6] as? String,
+                                      attributed: info[7] as? NSAttributedString,
+                                      calculatorID: calculator && role == kAXButtonRole ? info[8] as? String : nil)
+        return found
     }
 }
