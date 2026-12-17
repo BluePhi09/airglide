@@ -240,8 +240,6 @@ final class LiveIndex {
         var spacing: Duration = .milliseconds(1500)
         /// The oldest read a request may use.
         var maxAge: Duration = .seconds(6)
-        /// Spoken words start a read unless one this young is at hand.
-        var speechFresh: Duration = .seconds(1)
         /// How long a check made while the words were said stays good.
         var preparedAge: Duration = .milliseconds(1500)
         /// How long changes inside the window are watched after spoken words begin, at most.
@@ -277,12 +275,14 @@ final class LiveIndex {
     private(set) var started = false
     private var watching = false
     private var pending: Task<Void, Never>?
-    private var reading: (task: Task<IndexSnapshot?, Never>, id: Int, token: Int)?
+    private var reading: (task: Task<IndexSnapshot?, Never>, id: Int, token: Int, began: ContinuousClock.Instant)?
     private var readCount = 0
     private var lastChange: ContinuousClock.Instant?
     private var lastRead: ContinuousClock.Instant?
     private var prepared: (label: String, generation: Int, verdict: IndexVerdict, at: ContinuousClock.Instant)?
     private var closeWatchEnd: Task<Void, Never>?
+    /// When changes inside the window began to be watched, for as long as they are.
+    private var closeSince: ContinuousClock.Instant?
     private var observers: [NSObjectProtocol] = []
     private var ticker: Task<Void, Never>?
     /// Reads, notifications and marks so far, for the report's count line.
@@ -350,6 +350,7 @@ final class LiveIndex {
             pending = nil
             closeWatchEnd?.cancel()
             closeWatchEnd = nil
+            closeSince = nil
             prepared = nil
             if !isOn() { current = nil }
         }
@@ -386,13 +387,13 @@ final class LiveIndex {
         lastChange = clock()
     }
 
-    /// Spoken words began: the window is read now, unless a young read is at hand or a good one is under way, and changes
-    /// inside the window are watched until the request has used the read.
+    /// Spoken words began: changes inside the window are watched until the request has used the read, and the window is
+    /// read now, unless a read that began under that watch is under way. A read from before the words is not used for a
+    /// click, since a control could have appeared in it with no notice.
     func speechStarted() {
         guard started, isOn() else { return }
         watchClosely()
-        if let current, isFresh(current, within: pace.speechFresh) { return }
-        if let reading, reading.token == stopper.value { return }
+        if let reading, reading.token == stopper.value, let closeSince, reading.began >= closeSince { return }
         pending?.cancel()
         pending = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -406,11 +407,15 @@ final class LiveIndex {
         guard closeWatchEnd != nil else { return }
         closeWatchEnd?.cancel()
         closeWatchEnd = nil
+        closeSince = nil
         watch?.watchClosely(false)
     }
 
     private func watchClosely() {
-        if closeWatchEnd == nil { watch?.watchClosely(true) }
+        if closeWatchEnd == nil {
+            watch?.watchClosely(true)
+            closeSince = clock()
+        }
         closeWatchEnd?.cancel()
         let sleep = self.sleep
         let limit = pace.closeWatch
@@ -418,6 +423,7 @@ final class LiveIndex {
             do { try await sleep(limit) } catch { return }
             guard let self, !Task.isCancelled else { return }
             self.closeWatchEnd = nil
+            self.closeSince = nil
             self.watch?.watchClosely(false)
         }
     }
@@ -430,16 +436,23 @@ final class LiveIndex {
         return current
     }
 
-    /// The index for a request: a fresh one at once, or the read under way or waiting out its pause, read now. Nil when
-    /// there is nothing to wait for, so the request reads the window itself.
+    /// The index for a click or a "where is" request: fresh, and read while changes inside the window were watched, so a
+    /// control that appeared since would have made it old. It is the one at hand, or the read under way or waiting out its
+    /// pause, read now. Nil otherwise, as for a typed request, so the request reads the window itself.
     func ready(for pid: pid_t, display: CGRect) async -> IndexSnapshot? {
-        guard started, isOn(), reader != nil else { return nil }
-        if let snapshot = fresh(for: pid, display: display) { return snapshot }
+        guard started, isOn(), reader != nil, closeSince != nil else { return nil }
+        if let snapshot = watchedClosely(fresh(for: pid, display: display)) { return snapshot }
         guard reading != nil || pending != nil else { return nil }
         pending?.cancel()
         pending = nil
         _ = await refresh(.request)
-        return fresh(for: pid, display: display)
+        return watchedClosely(fresh(for: pid, display: display))
+    }
+
+    /// The read, if changes inside the window were watched for the whole time since it began.
+    private func watchedClosely(_ snapshot: IndexSnapshot?) -> IndexSnapshot? {
+        guard let snapshot, let closeSince, closeSince <= snapshot.began else { return nil }
+        return snapshot
     }
 
     /// Reads the window, or waits for the read under way when nothing has changed since it began.
@@ -472,7 +485,7 @@ final class LiveIndex {
     /// While the words are still being said, finds and rechecks the control a complete click command names, so the
     /// request can act without the recheck. It is kept only for the read it came from.
     func prepare(labelled label: String, pid: pid_t, display: CGRect) {
-        guard let snapshot = fresh(for: pid, display: display), let entry = snapshot.control(labelled: label),
+        guard let snapshot = watchedClosely(fresh(for: pid, display: display)), let entry = snapshot.control(labelled: label),
               prepared?.label != label || prepared?.generation != snapshot.generation else { return }
         Task { [weak self] in
             guard let self else { return }
@@ -512,7 +525,7 @@ final class LiveIndex {
             let read = await reader.read(request, stop: { stopper.value != token })
             return self?.finish(read, id: id, token: token, request: request, trigger: trigger, began: began)
         }
-        reading = (task, id, token)
+        reading = (task, id, token, began)
         return await task.value
     }
 

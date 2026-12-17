@@ -88,7 +88,7 @@ final class LiveIndexTests: XCTestCase {
     private let display = CGRect(x: 0, y: 0, width: 1440, height: 900)
     private let window = CGRect(x: 100, y: 80, width: 900, height: 600)
     private let pace = LiveIndex.Pace(debounce: .milliseconds(40), spacing: .zero, maxAge: .seconds(6),
-                                      speechFresh: .seconds(1), preparedAge: .seconds(1), closeWatch: .seconds(5))
+                                      preparedAge: .seconds(1), closeWatch: .seconds(5))
 
     private func make(_ reader: FakeReader, watch: FakeWatch = FakeWatch(), clock: MovableClock = MovableClock(),
                       around: Surroundings = Surroundings()) -> LiveIndex {
@@ -368,25 +368,25 @@ final class LiveIndexTests: XCTestCase {
         XCTAssertEqual(requests.first?.display, display)
     }
 
-    func testSpokenWordsReadNowUnlessAYoungReadIsAtHand() async throws {
+    func testSpokenWordsStartAReadWatchedCloselyAndOnlyThatReadServesAClick() async throws {
         let reader = FakeReader()
         let watch = FakeWatch()
-        let clock = MovableClock()
-        let index = make(reader, watch: watch, clock: clock)
+        let index = make(reader, watch: watch)
         index.start()
         try await waitFor { index.current != nil }
+        let typed = await index.ready(for: 4242, display: display)
+        XCTAssertNil(typed, "A read made before any words were said is not used for a click: a typed click scans.")
         index.speechStarted()
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(reader.requests.count, 1, "A read under a second old is used as it is.")
         XCTAssertEqual(watch.closely, [true])
-        clock.advance(.seconds(2))
-        index.speechStarted()
-        try await waitFor { reader.requests.count == 2 }
         try await waitFor { index.current?.trigger == .speech }
-        XCTAssertEqual(index.current?.trigger, .speech)
-        XCTAssertEqual(watch.closely, [true], "Changes inside the window are already watched.")
+        XCTAssertEqual(reader.requests.count, 2, "Spoken words always start a read under the close watch.")
+        let spoken = await index.ready(for: 4242, display: display)
+        XCTAssertEqual(spoken?.trigger, .speech)
         index.lookedFor()
         XCTAssertEqual(watch.closely, [true, false])
+        let after = await index.ready(for: 4242, display: display)
+        XCTAssertNil(after, "Once the request has looked, the read no longer serves a click.")
+        XCTAssertNotNil(index.fresh(for: 4242, display: display), "It may still list controls for a model request.")
     }
 
     func testAChangeInsideTheWindowWhileSpeakingOnlyMakesTheReadOld() async throws {
@@ -396,23 +396,28 @@ final class LiveIndexTests: XCTestCase {
         index.start()
         try await waitFor { index.current != nil }
         index.speechStarted()
+        try await waitFor { index.current?.trigger == .speech }
         XCTAssertNotNil(index.fresh(for: 4242, display: display))
         watch.onStale?()
         try await waitFor { index.fresh(for: 4242, display: display) == nil }
         XCTAssertNil(index.fresh(for: 4242, display: display))
+        let ready = await index.ready(for: 4242, display: display)
+        XCTAssertNil(ready, "The click scans the window instead.")
         try await Task.sleep(for: .milliseconds(150))
-        XCTAssertEqual(reader.requests.count, 1, "Nothing is read for a change inside the window.")
+        XCTAssertEqual(reader.requests.count, 2, "Nothing is read for a change inside the window.")
     }
 
     func testRequestWaitsForTheReadUnderWayInsteadOfScanning() async throws {
         let reader = FakeReader()
-        reader.hold = .milliseconds(150)
         let index = make(reader)
         index.start()
-        try await waitFor { reader.requests.count == 1 }
+        try await waitFor { index.current != nil }
+        reader.hold = .milliseconds(150)
+        index.speechStarted()
+        try await waitFor { reader.requests.count == 2 }
         let ready = await index.ready(for: 4242, display: display)
-        XCTAssertNotNil(ready)
-        XCTAssertEqual(reader.requests.count, 1)
+        XCTAssertEqual(ready?.trigger, .speech)
+        XCTAssertEqual(reader.requests.count, 2)
     }
 
     func testNothingIsWatchedOrReadWhileAirglideIsNotListeningAndItsFieldIsClosed() async throws {
