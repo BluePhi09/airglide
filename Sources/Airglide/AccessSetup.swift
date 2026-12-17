@@ -16,6 +16,7 @@ struct AccessSetup: View {
     let close: () -> Void
     private let manageModels: () -> Void
     @AppStorage(AccessSetup.automaticKey) private var automatic = false
+    @AppStorage(LiveIndex.offKey) private var indexOff = false
     @StateObject private var coordinator: PermissionsCoordinator
     @StateObject private var check: SetupCheckModel
     @ObservedObject private var room: WindowRoom
@@ -83,6 +84,15 @@ struct AccessSetup: View {
                 // A refused click left the checkbox drawn with the value it does not have. A new one shows the real value.
                 .id(switchRevision)
             Text("Applies to every model with desktop actions enabled. It can open apps, click, scroll and type in your active window. Use Stop to cancel.")
+                .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
+        VStack(alignment: .leading, spacing: 5) {
+            Toggle("Keep the front window’s controls ready",
+                   isOn: Self.keyWindowOnly(Binding(get: { !indexOff }, set: { indexOff = !$0 }), room: room) {
+                       switchRevision += 1
+                   })
+                .id(switchRevision)
+            Text("While Airglide listens or its command field is open, it reads the buttons and labels in the window in front, never what is typed in a field, and keeps them in memory so commands act sooner. Nothing is sent until a request needs it.")
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
         walkthrough

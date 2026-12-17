@@ -168,6 +168,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
             session.launchSettings = .localLaunch
         }
         let launchIssue = session.applyLaunchOptions()
+        session.liveIndex.start()
         canvas = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
         canvas.isOpaque = false
