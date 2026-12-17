@@ -129,12 +129,17 @@ static class DemoChecks
         return more.Success ? int.Parse(more.Groups[1].Value) + 1 : 1;
     }
 
-    // How red the bar's reply is drawn, in pixels of the reply as it is rendered.
+    // How red the bar's reply is drawn, in pixels of the reply as it is rendered. It is drawn from its own corner, so its
+    // place in the bar does not move it out of the picture.
     static int RedPixels(FrameworkElement view)
     {
         if (view.ActualWidth < 1 || view.ActualHeight < 1) return 0;
         var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-        picture.Render(view);
+        var drawn = new DrawingVisual();
+        using (var context = drawn.RenderOpen())
+            context.DrawRectangle(new VisualBrush(view) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top },
+                null, new Rect(0, 0, view.ActualWidth, view.ActualHeight));
+        picture.Render(drawn);
         var pixels = new byte[(int)view.ActualWidth * (int)view.ActualHeight * 4];
         picture.CopyPixels(pixels, (int)view.ActualWidth * 4, 0);
         int red = 0;
@@ -166,6 +171,7 @@ static class DemoChecks
         using var watch = new InterfaceWatch();
         watch.Activity = () => session.Current is { } worker ? $"{worker.Status} {worker.Progress}".Trim() : "";
         var process = Stopwatch.StartNew();
+        Timings? timings = null;
         int passed = 0;
         (string Words, long Ms, int Round) slowest = ("", 0, 0);
         nint front = GetForegroundWindow();
@@ -188,6 +194,8 @@ static class DemoChecks
             // while the first request is already being said.
             bar.Open(expand: false);
             bar.Display.Screen = Forms.Screen.PrimaryScreen!.Bounds;
+            // Each step of every request is timed into the artifacts too, so a slow one shows where its time went.
+            session.Timing = timings = Timings.Open(new[] { "--timings", Path.Combine(table, $"demo-timings-{Environment.ProcessId}.txt") });
             bar.StartWatchers();
             session.Current.Editor.OutputDirectory = scratch;
             Write($"# process {Environment.ProcessId} · {rounds} round(s) · started {DateTime.UtcNow:u} · limits: " +
@@ -464,6 +472,8 @@ static class DemoChecks
                         {
                             reviewed = true;
                             await Checks.Until(() => bar.Team.Exists(agent => agent.Asking && Find(agent, "Allow once") != null), 2000);
+                            // The review grows out of the bar, and a person reads it before clicking Allow once where it rests.
+                            await Task.Delay(900);
                             var asking = bar.Team.Find(agent => agent.Asking);
                             if (asking != null && Find(asking, "Allow once") is { } allow)
                                 FocusChecks.Click(allow.PointToScreen(new Point(allow.ActualWidth / 2, allow.ActualHeight / 2)));
@@ -523,6 +533,7 @@ static class DemoChecks
                 $"interface longest gap {watch.Longest} ms · {watch.Stalls.Count} stall(s) · {process.Elapsed.TotalSeconds:0} s");
             bar.Dispose();
             bar.Hide();
+            timings?.Dispose();
             ActionExecutionChecks.CloseNotepads(started);
             Tools.OutputFolder = output;
             try { Directory.Delete(scratch, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
