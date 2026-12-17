@@ -1552,7 +1552,10 @@ sealed class Session
         if (request.App is { } app && !NamesFrontApp(app, state, display))
             throw new UserIssue($"Bring {app} to the front, then try again.");
         worker.Progress = $"Finding {request.Label}";
-        var matches = await Desktop.Scan(state.Front, display, request.Label, token);
+        // The label names one control the same way pointing at it does: a tab, the text in a button or
+        // a split button around it never competes with the button itself.
+        var matches = ControlGrounder.OneTarget(await Desktop.Scan(state.Front, display, request.Label, token),
+            control => control.Frame, control => control.Role, control => control.Role != "Text");
         token.ThrowIfCancellationRequested();
         if (matches.Count != 1)
             throw new UserIssue($"Couldn’t identify one visible “{request.Label}” control in {state.FrontName}.");

@@ -410,6 +410,9 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "model-stub"
     sys_version = ""
+    # Headers and body go out in separate writes; without TCP_NODELAY a kept-alive connection adds
+    # about 40 ms of delayed acknowledgement to every reply, which would distort simulated timings.
+    disable_nagle_algorithm = True
 
     def log_message(self, format, *args):
         # The default access log prints the request line, whose query string can hold a key.

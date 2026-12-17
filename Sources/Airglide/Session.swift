@@ -18,6 +18,9 @@ final class Session: ObservableObject {
     }
     var reply: Reply? { selected?.result }
     @Published var status = ""
+    /// The words of the last spoken request. They stay on screen with what follows them, a result,
+    /// an error or a question, so the user can tell a mishearing from a mistake.
+    @Published var lastHeard = ""
     var workers: [Worker] { team.workers }
     var selected: Worker? { team.selected }
     @Published private(set) var pendingWorker: Worker?
@@ -36,9 +39,16 @@ final class Session: ObservableObject {
     var synthesizing: Bool { narration.synthesizing }
     var openVoice: () -> Void = {}
     @Published private(set) var models = ModelLibrary.load()
-    @Published var launchSettings: Settings?
+    @Published var launchSettings: Settings? {
+        // Choosing any other model drops the launch key from memory.
+        didSet { if launchSettings != launchModel?.settings { launchModel = nil } }
+    }
+    /// The model and key file chosen with launch options. The key stays in memory for this run only.
+    private(set) var launchModel: LaunchModel?
     var settings: Settings { launchSettings ?? models.active?.settings ?? Settings() }
-    var modelTitle: String { launchSettings?.model ?? models.active?.title ?? Provider.demo.rawValue }
+    var modelTitle: String {
+        launchSettings.map { $0.model.isEmpty ? $0.provider.rawValue : $0.model } ?? models.active?.title ?? Provider.demo.rawValue
+    }
     @Published var demoVoice = false
     var openSettings: () -> Void = {}
     var focusBar: () -> Void = {}
@@ -55,7 +65,7 @@ final class Session: ObservableObject {
     var openRules: () -> Void = {}
     private var nextAppTrigger = ContinuousClock.now
     private let localSpeech = LocalSpeech()
-    private var endpoint = VoiceEndpoint()
+    private var endpoint = VoiceEndpoint(timing: .launch)
     /// The listening timings. Tests may shorten them.
     var listeningTiming: VoiceEndpoint.Timing {
         get { endpoint.timing }
@@ -70,6 +80,8 @@ final class Session: ObservableObject {
     private var silence: Task<Void, Never>?
     private var job: Task<Void, Never>?
     private let reviewGate = ReviewGate()
+    /// Models that refused a picture this session, by provider, endpoint and model. They are sent none again.
+    private var picturesRefused: Set<String> = []
     /// The clock behind extra assistants that close by themselves, and the wait until a time on it.
     /// Tests replace both.
     var closeClock: () -> ContinuousClock.Instant = { ContinuousClock.now }
@@ -77,6 +89,9 @@ final class Session: ObservableObject {
     /// Whether the pointer is over an assistant's panel, or nil when its panel is not on screen.
     /// The app reads the pointer; tests leave it unknown.
     var pointerOver: (Worker) -> Bool? = { _ in nil }
+    /// Sees each step a request takes just before it reaches the desktop. A test answers a step here
+    /// to keep it off the desktop; the app leaves this nil and runs every step.
+    var standIn: ((PlannedStep) -> Action?)?
     private var closeTimes: [UUID: ContinuousClock.Instant] = [:]
     private var closeTasks: [UUID: Task<Void, Never>] = [:]
     /// The assistant that shows the task list, updated in place for each new list.
@@ -232,6 +247,11 @@ final class Session: ObservableObject {
         models = updated
     }
 
+    func useLaunchModel(_ model: LaunchModel) {
+        launchModel = model
+        launchSettings = model.settings
+    }
+
     var active: Bool { running || listening || speaking || synthesizing }
     var voice: Bool { listening || demoVoice }
 
@@ -262,6 +282,7 @@ final class Session: ObservableObject {
         resolveApproval(false)
         draft = ""
         status = ""
+        lastHeard = ""
         fold()
     }
 
@@ -281,7 +302,8 @@ final class Session: ObservableObject {
     }
 
     // All requests hold inputLane until the decision and target recheck.
-    private func confirm(_ step: Action, worker: Worker, control: NativeControl? = nil, required: Bool = false) async throws {
+    private func confirm(_ step: Action, worker: Worker, control: NativeControl? = nil, required: Bool = false,
+                         question: String? = nil) async throws {
         try Task.checkCancellation()
         guard !takeover.explicitHumanControl else {
             throw UserIssue("You have control. Say “go ahead and take control” to resume.")
@@ -315,12 +337,14 @@ final class Session: ObservableObject {
         }
         worker.setStatus(.waitingForApproval, progress: "Needs approval")
         pendingWorker = worker
-        pending = Action(action: .done, x: step.x, y: step.y, message: request.actionLabel)
+        pending = Action(action: .done, x: step.x, y: step.y, message: question ?? request.actionLabel)
         defer {
             pendingWorker = nil
             pending = nil
         }
+        Timings.reviewStarted()
         let resolution = await reviewGate.requestApproval(request, workerID: worker.id)
+        Timings.reviewEnded()
         try Task.checkCancellation()
         guard case .approved(let ticket) = resolution else { throw UserIssue("Review dismissed.") }
         try reviewGate.consume(ticket, currentTarget: fingerprint(Workspace(desktop)))
@@ -345,6 +369,8 @@ final class Session: ObservableObject {
         silenceReply()
         status = ""
         listening = true
+        // Read the installed apps off the main actor now, so no spoken app request waits on the disk.
+        AppCatalog.refreshIfStale()
         listenForSounds()
         fold()
         if let model = CommandLine.value("--whisper") {
@@ -431,13 +457,17 @@ final class Session: ObservableObject {
 
     /// Adds words to the open request and judges them at the next pause.
     private func collect(_ words: String, at now: ContinuousClock.Instant, final: Bool) {
-        if !endpoint.isOpen && spokenDraft && !draft.isEmpty { endpoint.carry(draft) }
+        let opening = !endpoint.isOpen
+        if opening { AppCatalog.refreshIfStale() }
+        if opening && spokenDraft && !draft.isEmpty { endpoint.carry(draft) }
         guard endpoint.hear(words, at: now, final: final) else { return }
         if Self.stopsListening(endpoint.text) {
             voiceCommand(endpoint.finish())
             return
         }
-        if !running && reply == nil { status = endpoint.text }
+        // The words show as they are spoken, even over a running task's caption or above a reply.
+        if opening { lastHeard = "" }
+        status = endpoint.text
         silence?.cancel()
         silence = Task { [weak self] in
             // A pause alone never cuts a request short: unfinished words keep listening.
@@ -447,30 +477,35 @@ final class Session: ObservableObject {
                     do { try await Task.sleep(until: due, clock: .continuous) } catch { return }
                     continue
                 }
+                let spoken = self.endpoint.text
                 guard let outcome = self.endpoint.settle(at: .now, isCommand: { self.recognizesCommand($0) }) else {
+                    // Unfinished words wait the hold for the rest, and the caption says so.
+                    if self.endpoint.waitsForTheRest { self.status = "Waiting for the rest · " + self.endpoint.text }
                     continue
                 }
-                self.settle(outcome)
+                self.settle(outcome, heard: spoken)
                 return
             }
         }
     }
 
-    private func settle(_ outcome: VoiceEndpoint.Outcome) {
+    /// Acts on judged words. `spoken` holds them as heard when the request to run leaves some out.
+    private func settle(_ outcome: VoiceEndpoint.Outcome, heard spoken: String? = nil) {
         switch outcome {
         case .submit(let words):
             if spokenDraft {
                 draft = ""
                 spokenDraft = false
             }
-            voiceCommand(words)
+            voiceCommand(words, heard: spoken)
             if listening && CommandLine.value("--whisper") == nil { startDictation() }
         case .drop:
-            if !running && reply == nil { status = "" }
+            status = ""
         case .draft(let words):
             draft = words
             spokenDraft = true
-            status = "Finish the request by voice or typing"
+            // The kept words show in the caption too, since the command field is hidden while the bar is folded.
+            status = "Finish the request by voice or typing · " + words
         }
     }
 
@@ -481,7 +516,9 @@ final class Session: ObservableObject {
     }
 
     /// True when the words run as a command on their own, checked with the same parsers as runRequest.
-    private func recognizesCommand(_ input: String) -> Bool {
+    func recognizesCommand(_ input: String) -> Bool {
+        Timings.judgeStarted()
+        defer { Timings.judgeEnded() }
         let text = CommandPhrase.normalized(input)
         let sessionCommands: Set<String> = [
             "stop", "disconnect", "emergency stop", "停止", "取消", "read that aloud", "read it aloud", "read last reply",
@@ -497,13 +534,19 @@ final class Session: ObservableObject {
         if HearingCheck.matches(prompt, parallel: request.parallel) { return true }
         if Reply.parseFollowUp(prompt) != nil { return true }
         if NamedClick(prompt) != nil || TargetQuery(prompt)?.intent == .locate || FocusedEdit(prompt) != nil { return true }
+        // String matching only: "quit Safari" counts as said in full, and the app name is checked when it runs.
+        if ShortcutRequest(prompt, isApp: { _ in true }) != nil { return true }
         if MacCommand.direct(prompt) != nil || MovieEdit.parse(prompt, last: .zoom) != nil { return true }
         if ConversationTool(prompt, current: request.parallel ? standby : current, spoken: true) != nil { return true }
         return AppTarget.resolve(prompt) != nil
     }
 
-    private func voiceCommand(_ words: String) {
-        guard !narration.shouldIgnoreHeardInput(words) else { return }
+    private func voiceCommand(_ words: String, heard spoken: String? = nil) {
+        guard !narration.shouldIgnoreHeardInput(words) else {
+            status = ""
+            return
+        }
+        lastHeard = spoken ?? words
         let normalized = CommandPhrase.normalized(words)
         if Self.stopListeningPhrases.contains(normalized) {
             stopVoice()
@@ -533,12 +576,14 @@ final class Session: ObservableObject {
         speech.stop()
         localSpeech.stop()
         if listening { status = "" }
+        lastHeard = ""
         listening = false
         meter.level = 0
     }
 
     func submit(_ input: String, spoken: Bool = false) {
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        Timings.submitted(input, spoken: spoken) { [weak self] in self?.status ?? "" }
         Bench.submitted(input)
         if previewing { endPreview() }
         if !spoken {
@@ -555,6 +600,7 @@ final class Session: ObservableObject {
             }
             draft = ""
             spokenDraft = false
+            lastHeard = ""
             fold()
         }
         status = ""
@@ -738,12 +784,18 @@ final class Session: ObservableObject {
            MovieEdit.parseSequence(prompt, last: conversation.editor.studio.state.last).count == 1,
            MovieEdit.parse(prompt, last: conversation.editor.studio.state.last) != nil,
            !prompt.contains("/") { tool = nil }
+        // "Close this tab", "copy that" or "scroll down" is one shortcut in the front app, decided here with no model.
+        // An open movie keeps its own edits, such as "undo" and "zoom in".
+        let movieOpen = conversation.editor.studio.isOpen || CommandLine.value("--movie") != nil
+        let shortcut = placement.secondary || tool != nil || direct != nil || click != nil || edit != nil || hearingCheck
+            || (movieOpen && MovieEdit.parse(prompt, last: .zoom) != nil)
+            ? nil : ShortcutRequest(prompt, isApp: { AppTarget.isKnownOrRunning($0) })
         // An explicit app name is a local Launch Services request. It needs neither
         // a screenshot nor a model's permission to synthesize keyboard input.
         // "Open Calculator and add 2 and 2" opens the app the same way and runs the rest after it.
         let opening: (target: AppTarget, open: String?, rest: String?)?
         do {
-            if !placement.secondary && tool == nil && direct == nil && click == nil && edit == nil {
+            if !placement.secondary && tool == nil && direct == nil && click == nil && edit == nil && shortcut == nil {
                 // After an app opens, "open a new tab" asks for something in it, not for an app called "new tab".
                 if let app = afterOpen ? AppTarget.resolve(prompt) : try AppTarget.resolveOrFail(prompt) {
                     opening = (app, nil, nil)
@@ -760,11 +812,11 @@ final class Session: ObservableObject {
         let target = opening?.target
         // An export goes to the movie editor only with a movie open or named, never a misheard diagram export.
         let movieMode = local && tool == nil && !placement.secondary && !hearingCheck &&
-            target == nil && direct == nil &&
+            target == nil && direct == nil && shortcut == nil &&
             (CommandLine.value("--movie") != nil ||
              (MovieEdit.parse(prompt, last: .zoom) != nil && !conversation.editor.exportsWithoutMovie(prompt)))
         guard settings.provider != .demo || hearingCheck || placement.secondary || movieMode || tool != nil ||
-                locate || direct != nil || target != nil || click != nil || edit != nil else {
+                locate || direct != nil || target != nil || click != nil || edit != nil || shortcut != nil else {
             status = "Choose a model in Settings to continue."
             if !spoken {
                 draft = prompt
@@ -849,17 +901,21 @@ final class Session: ObservableObject {
             return
         }
 
+        let timing = Timings.start(input, spoken: spoken, rule: sourceRule != nil, queued: fromQueue, route: Timings.route(
+            secondary: placement.secondary, tool: tool, edit: edit != nil, click: click != nil, open: target != nil, locate: locate,
+            calculate: direct?.action == .calculate, direct: direct != nil, local: local, native: nativeActions, movie: movieMode))
         let followUpAt = opening?.rest.map { rest -> Date in
             var request = QueuedRequest(input: rest, spoken: spoken, sourceRule: sourceRule)
             request.afterOpen = true
             worker.enqueueNext(request)
             return request.queuedAt
         }
-        Bench.route(secondary: placement.secondary, tool: tool, edit: edit != nil, click: click != nil, open: target != nil,
-                    locate: locate, direct: direct?.action.rawValue, local: local, native: nativeActions, movie: movieMode)
+        Bench.route(secondary: placement.secondary, tool: tool, edit: edit != nil, click: click != nil,
+                    shortcut: shortcut != nil, open: target != nil, locate: locate, direct: direct?.action.rawValue,
+                    local: local, native: nativeActions, movie: movieMode, directAlways: true)
         let config = settings
         let display = desktop
-        worker.task = Task(priority: .userInitiated) {
+        worker.task = Timings.task(timing) { [self] in
             do {
                 let step: Action
                 if placement.secondary, let side = worker.side {
@@ -873,7 +929,12 @@ final class Session: ObservableObject {
                             command = direct
                         } else if config.provider == .tools {
                             let request = ruleStore.modelRequest(prompt, taskID: worker.id.uuidString)
-                            command = try await client(for: worker, config: config).plan(request, context: worker.tools.context)
+                            let planned = try await client(for: worker, config: config).plan(
+                                request, context: worker.tools.context, expectsAction: DesktopRequest.asksToAct(prompt))
+                            guard case .command(let chosen) = planned else {
+                                throw UserIssue("Shortcuts work only on the main screen.")
+                            }
+                            command = chosen.roundChart(named: prompt)
                         } else {
                             throw UserIssue("Try “write a note saying Hello on the other screen” or select Mac tools.")
                         }
@@ -883,8 +944,9 @@ final class Session: ObservableObject {
                     step = Action(action: .done, message: message)
                 } else if let tool {
                     switch tool {
-                    case .translation:
-                        step = try await tool.perform(prompt, worker: worker, display: display, config: config)
+                    case .translation, .setupCheck:
+                        step = try await tool.perform(prompt, worker: worker, display: display, config: config,
+                                                      launch: launchModel)
                     default:
                         step = try await performTool(tool, worker: worker, display: display, config: config)
                     }
@@ -892,6 +954,8 @@ final class Session: ObservableObject {
                     step = try await insertText(edit, worker: worker, display: display)
                 } else if let click {
                     step = try await clickControl(click, worker: worker, display: display, review: !nativeActions)
+                } else if let shortcut {
+                    step = try await pressShortcut(shortcut, worker: worker, display: display, review: !nativeActions)
                 } else if let target {
                     step = try await openApp(target, worker: worker, display: display)
                 } else if locate, let guidance = try await locateControl(worker, display: display) {
@@ -902,7 +966,9 @@ final class Session: ObservableObject {
                     step = Action(action: .done, message: try Calculator.evaluate(expression))
                 } else if local {
                     step = try await runTool(worker, config: config, display: display)
-                } else if let direct, nativeActions {
+                } else if let direct {
+                    // A built-in command only saves or opens local files, so it runs here under every model,
+                    // after the same review as other actions.
                     let message = try await execute(direct, worker: worker, display: display, confirmNative: true)
                     step = Action(action: .done, message: message)
                 } else {
@@ -947,6 +1013,7 @@ final class Session: ObservableObject {
     /// Starts what waits on an assistant once its task has ended, or else lets it close by itself.
     private func taskEnded(_ worker: Worker) {
         while !worker.running, workers.contains(where: { $0 === worker }), let next = worker.dequeue() {
+            Timings.resume(next.timing)
             runRequest(next.input, spoken: next.spoken, sourceRule: next.sourceRule, on: worker, fromQueue: true,
                        afterOpen: next.afterOpen)
         }
@@ -959,7 +1026,8 @@ final class Session: ObservableObject {
     }
 
     private func performTool(_ tool: ConversationTool, worker: Worker, display: Desktop, config: Settings) async throws -> Action {
-        try await inputLane.run(workerID: worker.id) {
+        if let done = standIn?(.tool(tool)) { return done }
+        return try await inputLane.run(workerID: worker.id) {
             guard !takeover.explicitHumanControl else { throw UserIssue("You have control.") }
             let targetPID = Workspace(display).front
             let selection = tool.readsSelection ? try FocusedEdit.Selection(pid: targetPID) : nil
@@ -982,6 +1050,7 @@ final class Session: ObservableObject {
     }
 
     private func locateControl(_ worker: Worker, display: Desktop) async throws -> Action? {
+        if let done = standIn?(.locate(worker.title)) { return done }
         let state = Workspace(display)
         let target = await NativeControl.resolve(worker.title, display: display, pid: state.front)
         try Task.checkCancellation()
@@ -1206,7 +1275,8 @@ final class Session: ObservableObject {
     }
 
     private func openApp(_ target: AppTarget, worker: Worker, display: Desktop) async throws -> Action {
-        try await inputLane.run(workerID: worker.id) {
+        if let done = standIn?(.open(target)) { return done }
+        return try await inputLane.run(workerID: worker.id) {
             guard !takeover.explicitHumanControl else { throw UserIssue("You have control.") }
             @MainActor func visible(_ pid: pid_t) -> Bool {
                 let state = Workspace(display)
@@ -1220,6 +1290,7 @@ final class Session: ObservableObject {
             worker.progress = "Opening \(target.name)"
             try Task.checkCancellation()
             defer { inputLane.didChangeDesktop() }
+            Bench.opened(target.name)
             let app = try await target.open(display: display)
             for _ in 0..<60 {
                 try Task.checkCancellation()
@@ -1236,6 +1307,7 @@ final class Session: ObservableObject {
     }
 
     private func insertText(_ edit: FocusedEdit, worker: Worker, display: Desktop) async throws -> Action {
+        if let done = standIn?(.type(edit)) { return done }
         let state = Workspace(display)
         let selection = try FocusedEdit.Selection(pid: state.front)
         let action = try Action(action: .type, text: edit.text).validated()
@@ -1252,6 +1324,7 @@ final class Session: ObservableObject {
     }
 
     private func clickControl(_ request: NamedClick, worker: Worker, display: Desktop, review: Bool) async throws -> Action {
+        if let done = standIn?(.click(request)) { return done }
         guard AXIsProcessTrusted() else { throw UserIssue("Enable Accessibility in Airglide → Permissions.") }
         let state = Workspace(display)
         if let app = request.app {
@@ -1292,9 +1365,80 @@ final class Session: ObservableObject {
         }
     }
 
+    /// Presses the shortcut a request like "close this tab" asks for, in the front app or the app it names, after
+    /// the same review as other input. It asks first where the app may not do what was said, and presses nothing
+    /// blind: not into Airglide itself, not without a window, and not a paste or cut with nothing focused.
+    private func pressShortcut(_ request: ShortcutRequest, worker: Worker, display: Desktop, review: Bool,
+                               asking: Bool = false) async throws -> Action {
+        guard AXIsProcessTrusted() else { throw UserIssue(ShortcutRequest.needsAccessibility) }
+        releaseBar()
+        if let name = request.app {
+            // Closing or quitting an app that is not running would first launch it, so nothing is pressed.
+            try await bringForward(name, worker: worker, display: display, launching: false)
+        }
+        let state = Workspace(display)
+        guard state.front > 0, state.front != getpid() else { throw UserIssue(ShortcutRequest.needsFrontApp) }
+        let hasWindow = state.windows.contains { $0.pid == state.front }
+        switch request.need {
+        case .nothing: break
+        case .window:
+            guard hasWindow else { throw UserIssue(ShortcutRequest.needsWindow(state.frontName)) }
+        case .focus:
+            guard hasWindow else { throw UserIssue(ShortcutRequest.needsWindow(state.frontName)) }
+            guard Self.hasFocus(pid: state.front) else { throw UserIssue(ShortcutRequest.needsFocus) }
+        }
+        let (shortcut, uncertain) = try request.plan(frontBundle: state.frontBundle, frontName: state.frontName)
+        let question = uncertain ?? (asking ? "\(shortcut.label) in \(state.frontName)?" : nil)
+        let step = Action(action: .key, text: shortcut.text)
+        worker.progress = shortcut.label
+        return try await inputLane.run(workerID: worker.id) {
+            guard !takeover.explicitHumanControl else { throw UserIssue("You have control.") }
+            try await confirm(step, worker: worker, required: review || question != nil, question: question)
+            try await ActionPace.current.beforeInput()
+            setBarVisible(false)
+            defer { setBarVisible(true) }
+            await Task.yield()
+            try Task.checkCancellation()
+            let current = Workspace(display)
+            guard CGDisplayBounds(display.id) == display.bounds, current.front == state.front,
+                  current.frontBundle == state.frontBundle else {
+                throw UserIssue("The target window changed. Try again.")
+            }
+            defer { inputLane.didChangeDesktop(by: worker.id) }
+            try await display.perform(shortcut.input, for: state.front, takeover: takeover)
+            return Action(action: .done, message: "Pressed \(shortcut.command ? shortcut.symbols : shortcut.name) in \(state.frontName)")
+        }
+    }
+
+    /// Brings the app a request names to the front the way "open" does, with no review. An unclear or missing name gets
+    /// the plain not-found line instead. Without `launching`, an app that is not running is reported rather than opened.
+    private func bringForward(_ name: String, worker: Worker, display: Desktop, launching: Bool) async throws {
+        let resolution = AppTarget.resolveResult("open " + name)
+        guard let target = resolution.target else {
+            throw resolution.failureIssue ?? UserIssue("Bring \(name) to the front, then try again.")
+        }
+        if !launching, NSRunningApplication.runningApplications(withBundleIdentifier: target.bundle).isEmpty {
+            throw UserIssue("\(target.name) isn’t open.")
+        }
+        if Workspace(display).frontBundle != target.bundle {
+            _ = try await openApp(target, worker: worker, display: display)
+        }
+    }
+
+    /// True when the app reports a focused field or item, the place a paste or cut acts on.
+    private static func hasFocus(pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        var focused: CFTypeRef?
+        return AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success
+            && focused != nil
+    }
+
     private func client(for worker: Worker, config: Settings) async throws -> Client {
         let generation = worker.generation
-        var client = try await Client.load(config)
+        let launchKey = launchModel?.key(for: config)
+        var client = try await launchKey == nil ? Client.load(config) : Client(config, key: launchKey)
+        client.effort = launchModel?.effort(for: config)
         client.onUsage = { [weak self, weak worker] metadata in
             guard let self, let worker, worker.isCurrent(generation: generation) else { throw CancellationError() }
             try await self.handleUsage(metadata, worker: worker)
@@ -1360,14 +1504,28 @@ final class Session: ObservableObject {
         case .deferCancellation: throw UserIssue("Stopped.")
         case .execute, .denyAccess: break
         }
+        // A request to act hears which switch or permission is missing, never a model's guess that it cannot act.
+        let asksToAct = DesktopRequest.asksToAct(worker.title)
+        if asksToAct, let blocker = capabilities.actingBlocker {
+            throw UserIssue(blocker)
+        }
+        // A request to act that names its app, as in "scroll down in Chrome", starts with that app in front.
+        if asksToAct, let name = DesktopRequest.namedApp(in: worker.title, isApp: { AppTarget.isKnownOrRunning($0) }) {
+            try await bringForward(name, worker: worker, display: display, launching: true)
+        }
         var request = ruleStore.modelRequest(prompt, activeApp: NSWorkspace.shared.frontmostApplication?.localizedName,
                                              taskID: worker.id.uuidString)
-        guard config.usesScreen && CGPreflightScreenCaptureAccess() else {
+        // Without a picture the model can still act through Accessibility: the front app, its windows and its
+        // listed controls, keys and typing. With neither it only answers.
+        let pictureKey = [config.provider.rawValue, config.endpoint, config.model].joined(separator: " ")
+        var seeing = config.usesScreen && CGPreflightScreenCaptureAccess() && !picturesRefused.contains(pictureKey)
+        guard seeing || capabilities.canExecuteDesktopActions else {
             let client = try await client(for: worker, config: config)
             let answer = try await client.next(prompt: request, jpeg: Data(), previous: worker.previous,
                                                history: [], reply: last)
             guard answer.action == .done else {
-                throw UserIssue("Enable screen context in Manage Models and Screen Recording in Permissions.")
+                throw UserIssue(capabilities.actingBlocker
+                                ?? "Enable screen context in Manage Models and Screen Recording in Permissions.")
             }
             return answer
         }
@@ -1377,18 +1535,60 @@ final class Session: ObservableObject {
         var history: [Action] = []
         var guardrail = PlanLoopGuard()
         let allowInput = effective.allowActions
+        let expectsAction = allowInput && asksToAct
+        var strict = false
+        // Said once, with the step's reply, when this model refuses pictures.
+        var notice: String?
+        func told(_ step: Action) -> Action {
+            guard let notice else { return step }
+            var step = step
+            step.message = [step.message, notice].compactMap { $0 }.joined(separator: " ")
+            return step
+        }
         for _ in 0..<10 {
             try Task.checkCancellation()
             let revision = inputLane.revision
             let state = Workspace(display)
             async let scan = allowInput ? NativeControl.scan(pid: state.front, display: display.bounds) : []
-            let image = try await display.screenshot()
+            let image: (jpeg: Data, pixels: [UInt8])
+            if seeing { image = try await display.screenshot() } else { image = (Data(), []) }
             let controls = await scan
             try Task.checkCancellation()
             guard revision == inputLane.revision else { continue }
             let context = state.summary + NativeControl.context(controls, display: display.bounds)
-            let proposed = try await client.next(prompt: request, jpeg: image.jpeg, previous: worker.previous,
-                                                 history: history, reply: last, workspace: context)
+            let proposed: Action
+            do {
+                proposed = try await client.nextOnce(prompt: request, jpeg: image.jpeg, previous: worker.previous,
+                                                     history: history, reply: last, workspace: context,
+                                                     expectsAction: expectsAction, withoutSight: !seeing, strict: strict)
+            } catch is ModelReplyIssue where !strict {
+                // Nothing ran for this step. It is asked once more, stricter, as the next of the ten steps.
+                strict = true
+                continue
+            } catch is PicturesRefused where seeing {
+                // Asked again without a picture, never with one again this session: from the control list, or as an answer.
+                picturesRefused.insert(pictureKey)
+                seeing = false
+                guard capabilities.canExecuteDesktopActions else {
+                    notice = Self.picturesRefusedAnswer
+                    let answer = try await client.next(prompt: request, jpeg: Data(), previous: worker.previous,
+                                                       history: [], reply: last)
+                    guard answer.action == .done else { throw UserIssue(Self.picturesRefusedAnswer) }
+                    return told(answer)
+                }
+                notice = Self.picturesRefusedControls
+                worker.progress = Self.picturesRefusedControls
+                continue
+            }
+            strict = false
+            // Without a picture a place on the screen would be a guess.
+            if !seeing { _ = try capabilities.blindStep(proposed) }
+            if proposed.action == .open {
+                // The app comes forward the way "open Calculator" does, with no review, and the next step looks again.
+                _ = try await openApp(try MacTools.app(proposed.text ?? ""), worker: worker, display: display)
+                history.append(proposed)
+                continue
+            }
             try Task.checkCancellation()
             guard revision == inputLane.revision else { continue }
             let control = try NativeControl.target(for: proposed, in: controls, display: display.bounds)
@@ -1403,17 +1603,18 @@ final class Session: ObservableObject {
                 continue
             case .blockUnrelatedEdit(let reason), .pause(let reason): throw UserIssue(reason)
             }
+            if let done = standIn?(.action(step)) { return done }
             guard step.needsInput else {
                 if step.action == .point || step.action == .highlight {
                     worker.fly(step, in: display.bounds.size, duration: 5)
                 }
-                return step
+                return told(step)
             }
             guard effective.allowActions && AXIsProcessTrusted() else {
                 if step.x != nil { worker.fly(step, in: display.bounds.size, duration: 5) }
                 var guidance = step
                 guidance.message = "Guide only · \(step.label)"
-                return guidance
+                return told(guidance)
             }
             worker.progress = "Waiting for desktop"
             try await inputLane.run(workerID: worker.id) {
@@ -1441,10 +1642,11 @@ final class Session: ObservableObject {
                     try control.press(pid: state.front)
                 } else {
                     defer { inputLane.didChangeDesktop(by: worker.id) }
-                    let result = try await display.executeAndObserve(step, for: state.front,
-                                                                     baseline: image.pixels, takeover: takeover)
+                    let result = try await display.executeAndObserve(step, for: state.front, baseline: image.pixels,
+                                                                     policy: seeing ? .default : .fast, takeover: takeover)
                     if result.observation.outcome == .humanTakeover { throw UserIssue("You have control.") }
-                    if result.observation.outcome == .stalled {
+                    // Copy or save can leave the screen as it was, so only other input counts a still screen as stalled.
+                    if seeing, result.observation.outcome == .stalled, KeyShortcut.named(step.text ?? "")?.command != true {
                         throw UserIssue("Input attempted once. Check the window before retrying.")
                     }
                 }
@@ -1457,6 +1659,9 @@ final class Session: ObservableObject {
         }
         throw UserIssue("Paused after ten actions. Send a new request to continue.")
     }
+
+    static let picturesRefusedControls = "This model can’t read pictures, so Airglide is working from the list of controls instead. You can turn off “Use screen context” for it in Manage Models."
+    static let picturesRefusedAnswer = "This model can’t read pictures, so it answered without one. You can turn off “Use screen context” for it in Manage Models."
 
     func dismissReply(_ worker: Worker) {
         annotations.dismiss(workerID: worker.id)
@@ -1482,6 +1687,8 @@ final class Session: ObservableObject {
         if gated {
             sounds.stop()
             silence?.cancel()
+            // Words waiting for the rest move to the command field rather than vanish under the assistant's voice.
+            if endpoint.waitsForTheRest { settle(.draft(endpoint.finish())) }
             endpoint.cancel()
             if CommandLine.value("--whisper") == nil {
                 voiceTurn = UUID()
@@ -1502,6 +1709,8 @@ final class Session: ObservableObject {
     }
 
     private func execute(_ command: MacCommand, worker: Worker, display: Desktop, confirmNative: Bool) async throws -> String {
+        if let done = standIn?(.command(command)) { return done.message ?? "" }
+        try worker.tools.check(command)
         worker.progress = command.action.progress
         let point: (Action) -> Void = { [weak worker] action in
             guard !Task.isCancelled else { return }
@@ -1533,6 +1742,7 @@ final class Session: ObservableObject {
                     guard let edit = MovieEdit.parse(prompt, last: studio.state.last) else {
                         throw UserIssue("The current edit changed. Try again.")
                     }
+                    if let done = standIn?(.movie(edit)) { return done.message ?? "" }
                     if case .export = edit {
                         try await confirm(Action(action: .done, message: prompt), worker: worker, required: true)
                     }
@@ -1542,15 +1752,30 @@ final class Session: ObservableObject {
                     }
                 }
             } else {
-                let command: MacCommand
+                let planned: MacPlan
                 if let native = MacCommand.direct(prompt) {
-                    command = native
+                    planned = .command(native)
                 } else {
                     let request = ruleStore.modelRequest(prompt, taskID: worker.id.uuidString)
-                    command = try await client(for: worker, config: config).plan(request, context: worker.tools.context)
+                    let answer = try await client(for: worker, config: config).plan(
+                        request, context: worker.tools.context, expectsAction: DesktopRequest.asksToAct(prompt))
+                    // A pie or donut the model chose follows the kind the user's own words name.
+                    if case .command(let chosen) = answer {
+                        planned = .command(chosen.roundChart(named: prompt))
+                    } else {
+                        planned = answer
+                    }
                 }
                 try Task.checkCancellation()
-                message = try await execute(command, worker: worker, display: display, confirmNative: false)
+                switch planned {
+                case .command(let command):
+                    message = try await execute(command, worker: worker, display: display, confirmNative: false)
+                case .shortcut(let shortcut):
+                    // A shortcut the model chose is always reviewed, naming the app it will reach.
+                    let pressed = try await pressShortcut(ShortcutRequest(shortcut), worker: worker, display: display,
+                                                          review: true, asking: true)
+                    message = pressed.message ?? shortcut.label
+                }
             }
             try Task.checkCancellation()
             guard !worker.followUps.isEmpty else { return Action(action: .done, message: message) }
@@ -1583,4 +1808,16 @@ final class Session: ObservableObject {
             } catch {}
         }
     }
+}
+
+/// A step a request is about to take, as the session hands it to the desktop.
+enum PlannedStep {
+    case tool(ConversationTool)
+    case type(FocusedEdit)
+    case click(NamedClick)
+    case open(AppTarget)
+    case locate(String)
+    case command(MacCommand)
+    case movie(MovieEdit)
+    case action(Action)
 }

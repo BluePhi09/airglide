@@ -50,7 +50,8 @@ struct Desktop {
         guard driver.isScreenCaptureAuthorized() else {
             throw UserIssue("Allow Screen Recording in System Settings, then reopen Airglide.")
         }
-        return try await driver.captureScreen(displayID: id, expectedBounds: bounds)
+        let started = ContinuousClock.now
+        return try await Timings.captured(driver.captureScreen(displayID: id, expectedBounds: bounds), since: started)
     }
 
     @MainActor
@@ -71,8 +72,9 @@ struct Desktop {
             guard let pixels = step.pixels else { throw failed }
             try driver.postScroll(at: point, deltaY: pixels, deltaX: 0)
         case .key:
-            guard let name = step.text, let code = DesktopKeyCode.code(for: name) else { throw failed }
-            try sendKey(code)
+            guard let name = step.text, let shortcut = KeyShortcut.named(name),
+                  let code = DesktopKeyCode.code(for: shortcut.key) else { throw failed }
+            try sendKey(code, modifiers: shortcut.modifiers)
         case .type:
             guard let text = step.text else { throw failed }
             try insert(text, into: pid, takeover: nil)
@@ -89,6 +91,7 @@ struct Desktop {
         try Task.checkCancellation()
         let validated = try input.validated()
         try validateTarget(pid: pid, takeover: takeover)
+        Timings.acted(.input)
         Bench.input(validated, pid: pid)
 
         switch validated {

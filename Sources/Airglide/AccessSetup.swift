@@ -10,18 +10,29 @@ struct AccessSetup: View {
     }
 
     let close: () -> Void
+    private let manageModels: () -> Void
     @AppStorage(AccessSetup.automaticKey) private var automatic = false
     @StateObject private var coordinator = PermissionsCoordinator()
+    @StateObject private var check: SetupCheckModel
     @State private var showWalkthrough = false
 
-    init(close: @escaping () -> Void) {
+    /// The setup check reads the chosen model from settings. Manage Models leaves this view for the model editor.
+    init(settings: @escaping @MainActor () -> Settings = { Settings() },
+         manageModels: @escaping () -> Void = {},
+         close: @escaping () -> Void) {
         self.close = close
+        self.manageModels = manageModels
+        _check = StateObject(wrappedValue: SetupCheckModel(settings: settings))
+    }
+
+    private var findings: [SetupFinding] {
+        SetupCheck.findings(check.facts(permissions: coordinator.snapshot))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            readinessBanner
+            checkBanner
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -37,7 +48,8 @@ struct AccessSetup: View {
                 }
                 .disabled(coordinator.setupAll)
             }
-            .frame(maxHeight: 330)
+            // The findings above already name what to fix, so a long list leaves less room here.
+            .frame(maxHeight: findings.count > 2 ? 230 : 330)
 
             if coordinator.setupAll && coordinator.waitingForSettings {
                 HStack(spacing: 10) {
@@ -84,6 +96,7 @@ struct AccessSetup: View {
                     Text("• Press ⌥⌘G from any app to show or fold the compact mark; press ⌘D to toggle the mic.")
                     Text("• Start with a typed prompt (for example, \"Open TextEdit\" or \"Design a prop plane\"), switch to voice for follow-ups, or use Stop anytime.")
                     Text("• Choose \"Play Offline Preview\" in the menu bar to watch the silent visual walkthrough without an API key or microphone.")
+                    Text("• Say or type \"check my setup\" anytime to see what’s missing.")
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -92,9 +105,12 @@ struct AccessSetup: View {
 
             Divider()
             HStack {
-                Text("Revisit from Airglide → Permissions.").foregroundStyle(.secondary)
+                Text("Revisit from Airglide → Check Setup…").foregroundStyle(.secondary)
                 Spacer()
-                Button("Refresh") { coordinator.refresh() }
+                Button("Refresh") {
+                    coordinator.refresh()
+                    check.refresh()
+                }
                 if !coordinator.snapshot.allGranted {
                     Button("Skip for now") { finish() }
                 }
@@ -107,9 +123,11 @@ struct AccessSetup: View {
         .frame(width: 640)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             coordinator.refresh()
+            check.refresh()
         }
         .onDisappear {
             coordinator.cancelSetupAll()
+            check.cancelTest()
         }
     }
 
@@ -133,18 +151,102 @@ struct AccessSetup: View {
         }
     }
 
-    private var readinessBanner: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: coordinator.snapshot.allGranted ? "checkmark.shield.fill" : "info.circle")
-                .foregroundStyle(coordinator.snapshot.allGranted ? Color.green : Color.accentColor)
-                .padding(.top, 2)
-            Text(coordinator.snapshot.readinessSummary)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
+    /// What the setup check found, most important first, each with the one thing that fixes it.
+    private var checkBanner: some View {
+        let facts = check.facts(permissions: coordinator.snapshot)
+        let findings = SetupCheck.findings(facts)
+        let showsTest = check.test == .testing
+            || (SetupCheck.canTest(facts) && !findings.contains(where: { $0.fix == .testAgain }))
+        return VStack(alignment: .leading, spacing: 10) {
+            if findings.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .foregroundStyle(Color.green)
+                        .padding(.top, 2)
+                    Text(SetupCheck.allGood)
+                        .font(.callout)
+                    Spacer()
+                }
+            }
+            ForEach(findings) { finding in
+                findingRow(finding)
+            }
+            if showsTest {
+                testRow
+            }
         }
         .padding(10)
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+        .disabled(coordinator.setupAll)
+    }
+
+    private func findingRow(_ finding: SetupFinding) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon(for: finding.kind))
+                .foregroundStyle(finding.isSwitch ? Color.secondary : Color.orange)
+                .frame(width: 18)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(finding.title)
+                    .font(.callout.weight(.semibold))
+                Text(finding.effect)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button(finding.fix.button) { apply(finding.fix) }
+                .disabled(check.test == .testing && finding.fix == .testAgain)
+                .accessibilityLabel(finding.fix.button + " · " + finding.title)
+        }
+    }
+
+    /// Tests the chosen model only when clicked, with the same request as Manage Models.
+    private var testRow: some View {
+        HStack(spacing: 8) {
+            if check.test == .testing {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Test Connection") { check.startTest() }
+            }
+            Text(check.note)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            if check.test == .testing {
+                Button("Cancel") { check.cancelTest() }
+            }
+        }
+    }
+
+    private func icon(for kind: SetupFinding.Kind) -> String {
+        switch kind {
+        case .accessibility: return PermissionKind.accessibility.icon
+        case .screenRecording: return PermissionKind.screenRecording.icon
+        case .microphone: return PermissionKind.microphone.icon
+        case .speechRecognition: return PermissionKind.speechRecognition.icon
+        case .noModel: return "square.stack.3d.up"
+        case .key, .keyRefused: return "key"
+        case .screenContext: return "eye.slash"
+        case .actions: return "hand.tap"
+        default: return "exclamationmark.triangle"
+        }
+    }
+
+    private func apply(_ fix: SetupFix) {
+        switch fix {
+        case .enable(let kind):
+            Task { await coordinator.request(kind) }
+        case .openSettings(let kind):
+            coordinator.openSettings(for: kind)
+        case .manageModels:
+            coordinator.cancelSetupAll()
+            UserDefaults.standard.set(true, forKey: Self.completedKey)
+            manageModels()
+        case .testAgain:
+            check.startTest()
+        }
     }
 
     private func sectionHeader(_ title: String, subtitle: String) -> some View {

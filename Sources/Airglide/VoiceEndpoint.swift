@@ -93,6 +93,8 @@ struct VoiceEndpoint {
             return false
         }
         guard words != segment || final else { return false }
+        if final { Timings.recognizerFinal(changed: words != segment, at: now) }
+        let before = TaskCompleteness.words(text)
         // A recognizer can start its transcript over after a pause. Keep what it dropped.
         // Words already judged unfinished are settled, so new words that do not extend them follow them.
         let settled = judgedAt != nil && judgedAt == changedAt
@@ -107,6 +109,9 @@ struct VoiceEndpoint {
             consumed = []
         }
         if startedAt == nil { startedAt = now }
+        // A final or a revision that only confirms the words already heard is no new speech:
+        // the pause keeps running from the last real change.
+        if changedAt != nil && TaskCompleteness.words(text) == before { return false }
         changedAt = now
         return true
     }
@@ -123,16 +128,21 @@ struct VoiceEndpoint {
         return min(due, startedAt + timing.ceiling)
     }
 
+    /// True while unfinished words wait the hold for the rest of the request.
+    var waitsForTheRest: Bool { judgedAt != nil && judgedAt == changedAt }
+
     /// Judges the words once their deadline has passed. Returns nil while listening goes on.
     mutating func settle(at now: ContinuousClock.Instant, isCommand: (String) -> Bool) -> Outcome? {
         guard let startedAt, let changedAt, let due = deadline, now >= due else { return nil }
         let words = text
-        switch TaskCompleteness.judge(words, minimumWords: timing.minimumWords, isCommand: isCommand) {
+        let verdict = TaskCompleteness.verdict(words, minimumWords: timing.minimumWords, isCommand: isCommand)
+        switch verdict.completeness {
         case .filler:
             drop()
             return .drop
         case .complete:
-            return .submit(finish())
+            cancel()
+            return .submit(verdict.request)
         case .incomplete:
             if now >= startedAt + timing.ceiling { return .submit(finish()) }
             if judgedAt == changedAt { return .draft(park()) }
@@ -142,6 +152,7 @@ struct VoiceEndpoint {
     }
 
     mutating func finish() -> String {
+        Timings.speechEnded(VoiceMarks(start: startedAt, lastWords: changedAt, lastSound: lastSound, deadline: deadline))
         let spoken = text
         cancel()
         return spoken
@@ -195,6 +206,23 @@ struct VoiceEndpoint {
     }
 }
 
+extension VoiceEndpoint.Timing {
+    /// The pauses, in milliseconds, that a launch may ask for.
+    static let pauseRange = 200...2000
+    /// The timings for this run. `--pause-ms <milliseconds>` sets the pause for one run only, so testers
+    /// can measure how short it can be before people are cut off.
+    static let launch = withPause(CommandLine.value("--pause-ms"))
+
+    /// The usual timings with the pause given in milliseconds, kept within `pauseRange`.
+    static func withPause(_ milliseconds: String?) -> Self {
+        var timing = Self()
+        if let value = milliseconds.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) {
+            timing.pause = .milliseconds(min(max(value, pauseRange.lowerBound), pauseRange.upperBound))
+        }
+        return timing
+    }
+}
+
 /// Decides whether collected words describe a task. All word lists live here.
 enum TaskCompleteness: Equatable {
     case complete
@@ -223,19 +251,57 @@ enum TaskCompleteness: Equatable {
         "i'd like", "i'd like to", "let's", "go ahead and", "and then"
     ].map { $0.split(separator: " ").map(String.init) }
 
+    /// Politeness and closers that end a request rather than leave it open. Words held back only because
+    /// they end on one of these are judged by the words before it: "reply to this email please" is
+    /// complete, "could you please" is not.
+    static let closers: [[String]] = ["please", "thanks", "thank you", "now", "for me"]
+        .map { $0.split(separator: " ").map(String.init) }
+
     /// - Parameter isCommand: true when the session would run the text as a command on its own.
     static func judge(_ text: String, minimumWords: Int = VoiceEndpoint.Timing().minimumWords,
                       isCommand: (String) -> Bool) -> TaskCompleteness {
+        verdict(text, minimumWords: minimumWords, isCommand: isCommand).completeness
+    }
+
+    /// Judges the words and names the request to run when they are complete: the words as spoken, or a
+    /// recognized command without the closers after it, so "stop please" runs "stop".
+    static func verdict(_ text: String, minimumWords: Int = VoiceEndpoint.Timing().minimumWords,
+                        isCommand: (String) -> Bool) -> (completeness: TaskCompleteness, request: String) {
         let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let words = Self.words(spoken)
-        guard let last = words.last, !words.allSatisfy({ fillers.contains($0) }) else { return .filler }
-        if isCommand(spoken) && !danglingArticles.contains(last) { return .complete }
-        if openEndings.contains(last) { return .incomplete }
-        if leadIns.contains(where: { words.count >= $0.count && Array(words.suffix($0.count)) == $0 }) {
-            return .incomplete
+        guard let last = words.last, !words.allSatisfy({ fillers.contains($0) }) else { return (.filler, spoken) }
+        if isCommand(spoken) && !danglingArticles.contains(last) { return (.complete, spoken) }
+        // The words before closers at the end, when there are any besides fillers.
+        var core = words
+        while let closer = closers.first(where: { core.count >= $0.count && Array(core.suffix($0.count)) == $0 }) {
+            core.removeLast(closer.count)
+        }
+        let polite = core.count < words.count && !core.allSatisfy({ fillers.contains($0) })
+        if polite, let end = core.last, !danglingArticles.contains(end) {
+            let command = dropping(words.count - core.count, from: spoken)
+            if isCommand(command) { return (.complete, command) }
         }
         let count = words.reduce(0) { $0 + max(1, $1.unicodeScalars.filter(Self.isIdeograph).count) }
-        return count < minimumWords ? .incomplete : .complete
+        if endsClosed(words) && count >= minimumWords { return (.complete, spoken) }
+        // Closers only finish words that were held back, never hold back words that were finished.
+        guard polite else { return (.incomplete, spoken) }
+        return (endsClosed(core) && count >= minimumWords ? .complete : .incomplete, spoken)
+    }
+
+    /// True when the words end neither on an open word nor on a lead-in.
+    private static func endsClosed(_ words: [String]) -> Bool {
+        guard let last = words.last, !openEndings.contains(last) else { return false }
+        return !leadIns.contains(where: { words.count >= $0.count && Array(words.suffix($0.count)) == $0 })
+    }
+
+    /// The spoken text without its last words, written as they were spoken.
+    private static func dropping(_ count: Int, from text: String) -> String {
+        var tokens = text.split(whereSeparator: \.isWhitespace)
+        var left = count
+        while left > 0, let token = tokens.popLast() {
+            if !plain(token).isEmpty { left -= 1 }
+        }
+        return tokens.joined(separator: " ").trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
     }
 
     /// Lowercased words without surrounding punctuation, the same in every locale.

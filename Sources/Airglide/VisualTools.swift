@@ -267,7 +267,7 @@ enum MailDraftBuilder {
                                  inlineImage: Bool,
                                  quotedAttachmentHashes: Set<String>,
                                  draftDirectory: URL) throws -> DraftTransfer {
-        let recipient = sanitizeHeader(rawRecipient)
+        let recipient = EmailAddress.lowercasingDomain(sanitizeHeader(rawRecipient))
         guard !recipient.isEmpty else {
             throw UserIssue("Specify a recipient before creating a Mail draft.")
         }
@@ -428,11 +428,10 @@ enum VisualIntent: Equatable, Sendable {
             return .captureRegion(rect: rect, recipient: recipient, body: body)
         }
 
-        // SD-32: Live diagramming
+        // SD-32: Live diagramming. People say "start a live diagram" as often as "start live diagram".
         if lower.contains("draw what we talk about") ||
-           lower.hasPrefix("start live diagram") ||
-           lower.hasPrefix("start diagram in excalidraw") ||
-           lower.hasPrefix("open live diagram") {
+           lower.range(of: #"^(?:start|open)\s+(?:(?:a|the)\s+)?live\s+diagram"#, options: .regularExpression) != nil ||
+           lower.hasPrefix("start diagram in excalidraw") {
             let title = extractLiveDiagramTitle(trimmed)
             return .startLiveDiagram(title: title)
         }
@@ -630,7 +629,7 @@ enum VisualIntent: Equatable, Sendable {
     // "draw what we talk about in a graphical way, live" keeps the default title.
     private static func extractLiveDiagramTitle(_ text: String) -> String? {
         if text.contains(":") { return extractAfterColon(text) }
-        guard let lead = text.range(of: #"(?i)^(?:start live diagram|start diagram in excalidraw|open live diagram)\s*,"#,
+        guard let lead = text.range(of: #"(?i)^(?:(?:start|open)\s+(?:(?:a|the)\s+)?live\s+diagram|start diagram in excalidraw)\s*,"#,
                                     options: .regularExpression) else { return nil }
         let tail = String(text[lead.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         return tail.isEmpty ? nil : tail
@@ -723,7 +722,9 @@ final class VisualTools {
         quotedAttachmentHashes.insert(sha256Hex)
     }
 
-    func perform(_ input: String, display: Desktop) async throws -> String {
+    /// Runs a visual request. A request that starts or changes the live diagram shows the new diagram in its
+    /// window on the desk as soon as the change is made, before the reply.
+    func perform(_ input: String, display: Desktop, drawings: DrawingDesk? = nil) async throws -> String {
         try Task.checkCancellation()
         guard let intent = VisualIntent.parse(input) else {
             throw UserIssue("VisualTools did not recognize an actionable visual command.")
@@ -777,27 +778,35 @@ final class VisualTools {
             let result = try await recordRegionVideo(rect, duration: duration, display: display, recipient: recipient, subject: "Region recording")
             let measured = String(format: "%.2f", result.clip.measuredDuration)
             if let draft = result.draft {
-                return "Recorded \(measured)s clip (\(result.clip.fileSizeBytes) bytes) and saved unsent draft for \(draft.recipient) at \(draft.draftURL.lastPathComponent)."
+                return "Recorded \(measured)s clip (\(CountPhrase.of(result.clip.fileSizeBytes, "byte"))) and saved unsent draft for \(draft.recipient) at \(draft.draftURL.lastPathComponent)."
             }
-            return "Recorded \(measured)s clip (\(result.clip.fileSizeBytes) bytes) to \(result.clip.url.lastPathComponent)."
+            return "Recorded \(measured)s clip (\(CountPhrase.of(result.clip.fileSizeBytes, "byte"))) to \(result.clip.url.lastPathComponent)."
 
         case .startLiveDiagram(let title):
-            return startLiveDiagram(title: title)
+            let reply = startLiveDiagram(title: title)
+            drawings?.show(.diagram(diagram), on: display)
+            return reply
 
         case .stopLiveDiagram:
-            return stopLiveDiagram()
+            let reply = stopLiveDiagram()
+            // Stopping marks an open window as stopped, but opens no window of its own.
+            if drawings?.isShowing(.diagram) == true { drawings?.show(.diagram(diagram), on: display) }
+            return reply
 
         case .addDiagramTopic(let label, let parent, let isSummary):
             let rev = try ingestDiscussionTopic(label, parent: parent, isSummary: isSummary)
-            return "Updated live diagram (rev \(rev.revision), \(diagram.nodes.count) nodes, \(diagram.edges.count) edges)."
+            drawings?.show(.diagram(diagram), on: display)
+            return topicReply(rev, label: label, parent: parent, isSummary: isSummary)
 
         case .reviseDiagramTopic(let from, let to):
             let rev = try diagram.reviseNode(matching: from, newLabel: to)
-            return "Revised diagram node \"\(from)\" to \"\(to)\" (rev \(rev.revision))."
+            drawings?.show(.diagram(diagram), on: display)
+            let renamed = diagram.nodes.first { rev.updatedNodes.contains($0.id) }?.label ?? to
+            return "Renamed \(from) to \(renamed)."
 
         case .exportDiagram(let format):
             let url = try exportDiagram(format: format)
-            return "Exported diagram (\(diagram.nodes.count) nodes, rev \(diagram.revision)) to \(url.lastPathComponent)."
+            return "Saved the diagram with \(CountPhrase.of(diagram.nodes.count, "topic")) as \(url.lastPathComponent)."
 
         case .countdownReference(let subject, let seconds, let region):
             let snapshot = try await runCountdownAndCaptureReference(subject: subject, seconds: seconds, region: region, display: display)
@@ -805,12 +814,12 @@ final class VisualTools {
 
         case .drawPortrait(let subject):
             let url = try drawPortrait(subject: subject, features: PortraitFeature.basePortrait)
-            return "Drew freehand portrait of \(portrait.subject) (\(portrait.features.count) layers) at \(url.lastPathComponent)."
+            return "Drew freehand portrait of \(portrait.subject) (\(CountPhrase.of(portrait.features.count, "layer"))) at \(url.lastPathComponent)."
 
         case .revisePortrait(let addKinds, let removeKinds):
             let addedFeatures = addKinds.map(PortraitFeature.preset)
             let url = try revisePortrait(add: addedFeatures, remove: removeKinds)
-            return "Revised portrait of \(portrait.subject) (rev \(portrait.revision), \(portrait.features.count) layers, \(portrait.annotations.count) persistent notes) at \(url.lastPathComponent)."
+            return "Revised portrait of \(portrait.subject) (rev \(portrait.revision), \(CountPhrase.of(portrait.features.count, "layer")), \(CountPhrase.of(portrait.annotations.count, "persistent note"))) at \(url.lastPathComponent)."
 
         case .undoPortrait:
             guard portrait.undoDrawing() else {
@@ -959,12 +968,32 @@ final class VisualTools {
 
     func startLiveDiagram(title: String? = nil) -> String {
         diagram.start(title: title)
-        return "Live diagram active (\(diagram.title))."
+        return "Started the live diagram \(diagram.title). Add topics with “add to diagram”."
     }
 
     func stopLiveDiagram() -> String {
         diagram.stop()
-        return "Stopped live diagram drawing at revision \(diagram.revision) (\(diagram.nodes.count) nodes)."
+        return "Stopped the live diagram with \(CountPhrase.of(diagram.nodes.count, "topic"))."
+    }
+
+    /// What adding a topic changed, in a sentence that reads well aloud. A parent that was not in the diagram
+    /// yet is named as added too, so a misheard parent shows up as a new topic instead of passing unnoticed.
+    private func topicReply(_ change: DiagramRevision, label: String, parent: String?, isSummary: Bool) -> String {
+        let id = LiveDiagram.nodeID(for: label)
+        let name = diagram.nodes.first { $0.id == id }?.label ?? label
+        let parentNode = parent.map(LiveDiagram.nodeID(for:)).flatMap { parentID in
+            parentID == id ? nil : diagram.nodes.first { $0.id == parentID }
+        }
+        let newParent = parentNode.map { change.addedNodes.contains($0.id) } ?? false
+        if change.addedNodes.contains(id) {
+            if isSummary { return "Added the summary \(name)." }
+            guard let parentNode else { return "Added \(name)." }
+            return newParent ? "Added \(parentNode.label), with \(name) under it." : "Added \(name) under \(parentNode.label)."
+        }
+        if change.addedEdges > 0, let parentNode {
+            return newParent ? "Added \(parentNode.label), with \(name) under it." : "Put \(name) under \(parentNode.label)."
+        }
+        return isSummary ? "Marked \(name) as a summary." : "Already in the diagram: \(name)."
     }
 
     func ingestDiscussionTopic(_ label: String,
@@ -1049,7 +1078,7 @@ final class VisualTools {
         portrait.setAnnotationCapture(enabled: enabled)
         return enabled
             ? "Resumed canvas transcript annotation capture."
-            : "Stopped new transcript annotations. Existing \(portrait.annotations.count) annotation(s) remain preserved."
+            : "Stopped new transcript annotations. \(CountPhrase.of(portrait.annotations.count, "existing annotation")) \(portrait.annotations.count == 1 ? "stays" : "stay") preserved."
     }
 
     func exportPortraitSVG() throws -> URL {

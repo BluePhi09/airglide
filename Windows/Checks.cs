@@ -217,11 +217,15 @@ static class Checks
         window.Show();
         try
         {
-            await Task.Delay(200);
             var hwnd=new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            await Until(()=>window.IsLoaded && button.IsVisible && button.ActualWidth>0);
             var screen=Forms.Screen.FromHandle(hwnd).Bounds;
             var display=new CGRect(screen.X,screen.Y,screen.Width,screen.Height);
             var open=new OverlayExclusionPolicy(Array.Empty<int>(),Array.Empty<string>());
+            // UI Automation publishes a new window's controls a moment after it is shown.
+            var published=Stopwatch.StartNew();
+            while ((await NativeControl.Scan(Environment.ProcessId,display,"File",hwnd,open)).Count!=1 && published.ElapsedMilliseconds<5000)
+                await Task.Delay(25);
             var times=new List<double>();
             for (int i=0;i<21;i++)
             {

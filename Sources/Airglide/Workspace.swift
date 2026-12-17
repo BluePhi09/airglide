@@ -145,16 +145,20 @@ struct AppTarget: Equatable {
         return kind != .tokenPrefix
     }
 
+    /// Without a catalog, words that ask for no app never touch the installed apps.
     static func resolveResult(_ prompt: String, catalog: AppCatalog? = nil) -> AppResolution {
-        (catalog ?? .live).resolve(prompt)
+        if let catalog { return catalog.resolve(prompt) }
+        return AppCatalog.resolveLive(prompt)
     }
 
     static func resolveOrFail(_ prompt: String, catalog: AppCatalog? = nil) throws -> AppTarget? {
-        let resolution = (catalog ?? .live).resolve(prompt)
+        let resolution = resolveResult(prompt, catalog: catalog)
         switch resolution {
         case let .resolved(target, _):
             return target
         case .ambiguous, .missing:
+            // "Open a new tab" or "open the file menu" names no app, so it goes on to the other commands or the model.
+            if case let .missing(query, _) = resolution, AppPromptParser.namesNoApp(query) { return nil }
             if let issue = resolution.failureIssue { throw issue }
             return nil
         case .notAnAppRequest, .webDestination:
@@ -165,10 +169,9 @@ struct AppTarget: Equatable {
     /// The app that "open Calculator and add 2 and 2" opens first, and what to do once it is in front.
     /// A second app named alone, as in "open Safari and Mail", opens after it.
     static func leadingOpen(_ prompt: String, catalog: AppCatalog? = nil) -> (target: AppTarget, open: String, rest: String)? {
-        let catalog = catalog ?? .live
         guard let step = AppPromptParser.leadingOpen(prompt),
-              case let .resolved(target, kind) = catalog.resolve(step.open), kind != .tokenPrefix else { return nil }
-        if case let .resolved(_, next) = catalog.resolve("open " + step.rest), next != .tokenPrefix {
+              case let .resolved(target, kind) = resolveResult(step.open, catalog: catalog), kind != .tokenPrefix else { return nil }
+        if case let .resolved(_, next) = resolveResult("open " + step.rest, catalog: catalog), next != .tokenPrefix {
             return (target, step.open, "open " + step.rest)
         }
         return (target, step.open, step.rest)

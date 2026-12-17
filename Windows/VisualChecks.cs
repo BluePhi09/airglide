@@ -316,7 +316,7 @@ static class VisualChecks
         var desktop = new Desktop { Screen = Forms.Screen.PrimaryScreen!.Bounds };
         Checks.Check(Calculator.Evaluate("12 + 30 * 2") == "12+30*2 = 72" && Tools.Direct("calculate 84 * 36")?.Text == "84*36",
             "Calculations follow precedence before anything is pressed");
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var began = DateTime.Now.AddSeconds(-1);
         try
         {
@@ -325,8 +325,9 @@ static class VisualChecks
                 Checks.Skip("Calculator is not available here, so Airglide shows the answer itself");
                 return;
             }
-            await Task.Delay(250, limit.Token);
-            string? shown = await Calculator.ReadAndClose(limit.Token);
+            string? shown = null;
+            await Checks.Until(() => (shown = Calculator.Shown()) is { } now && Calculator.Digits(now) == "42", 5000);
+            Calculator.Close();
             if (shown == null) Checks.Skip("Calculator's display could not be read");
             else Checks.Check(shown.Contains("42"), "Calculator shows 42 after 12 + 30 is entered");
         }

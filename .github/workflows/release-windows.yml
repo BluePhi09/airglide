@@ -1,0 +1,78 @@
+name: Release Windows
+
+on:
+  push:
+    tags: ['windows-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish, such as windows-v0.1.1, created at this run's commit if it does not exist yet
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Build and publish the Windows app
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Check the tag
+        run: |
+          case "$TAG" in windows-v*) ;; *) echo "::error::$TAG is not a windows-v tag."; exit 1 ;; esac
+          tagged=$(git ls-remote --tags origin | awk -v t="refs/tags/$TAG" '$2 == t "^{}" { p = $1 } $2 == t { r = $1 } END { print (p ? p : r) }')
+          if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG already points at $tagged, not at $GITHUB_SHA. Run this from the tag's commit."
+            exit 1
+          fi
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Windows/Airglide.csproj | head -n 1)
+          if [ "${TAG#windows-v}" != "$version" ]; then
+            echo "::warning::$TAG does not match the app's version $version in Windows/Airglide.csproj."
+          fi
+      - name: Build the app
+        shell: pwsh
+        run: ./Windows/build.ps1
+      - name: Add Whisper and its model
+        shell: pwsh
+        # Get-Media.ps1 checks each download's SHA-256 and installs into dist\runtime beside it.
+        run: ./Windows/dist/Get-Media.ps1 -Whisper
+      - name: Make the zip
+        shell: pwsh
+        run: |
+          $dist = 'Windows/dist'
+          $missing = 'Airglide.exe', 'runtime/whisper-cli.exe', 'runtime/ggml-base.en.bin', 'runtime/vcruntime140.dll' |
+            Where-Object { !(Test-Path (Join-Path $dist $_)) }
+          if ($missing) { throw "The build lacks $($missing -join ', ')" }
+          New-Item -ItemType Directory -Path release -Force | Out-Null
+          Compress-Archive -Path "$dist/*" -DestinationPath release/Airglide-Windows.zip -CompressionLevel Optimal
+          $hash = (Get-FileHash release/Airglide-Windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Airglide-Windows.zip" | Set-Content -NoNewline -Encoding ascii release/SHA256SUMS-windows.txt
+          Get-Content release/SHA256SUMS-windows.txt
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=(release/Airglide-Windows.zip release/SHA256SUMS-windows.txt)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            notes=.github/release-notes/$TAG.md
+            if [ -f "$notes" ]; then set -- --notes-file "$notes"; else set -- --generate-notes; fi
+            gh release create "$TAG" "${assets[@]}" --target "$GITHUB_SHA" --latest=false --title "airglide for windows ${TAG#windows-v}" "$@"
+          fi

@@ -61,6 +61,24 @@ public class ScreenContextTargetingTests
         Assert.Equal("Button", resolved.Match.Control.Role);
     }
 
+    [Fact]
+    public void OneTargetKeepsTheButtonInsideASplitButtonAndNotTheTab()
+    {
+        var shapes = new[]
+        {
+            ("TabItem", new CGRect(10, 5, 220, 30)),
+            ("SplitButton", new CGRect(236, 3, 60, 34)),
+            ("Button", new CGRect(240, 5, 30, 30)),
+            ("Text", new CGRect(240, 5, 30, 30))
+        };
+        var one = ControlGrounder.OneTarget(shapes, shape => shape.Item2, shape => shape.Item1, shape => shape.Item1 != "Text");
+        Assert.Equal("Button", Assert.Single(one).Item1);
+        // Two real buttons of one name stay two.
+        var two = ControlGrounder.OneTarget(new[] { ("Button", new CGRect(0, 0, 30, 30)), ("Button", new CGRect(400, 0, 30, 30)) },
+            shape => shape.Item2, shape => shape.Item1, _ => true);
+        Assert.Equal(2, two.Count);
+    }
+
     // The first one: screen and app context
 
     [Fact]

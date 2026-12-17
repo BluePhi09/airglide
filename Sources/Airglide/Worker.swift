@@ -55,6 +55,8 @@ struct QueuedRequest {
     var queuedAt = Date()
     /// The rest of "open Calculator and add 2 and 2". It names a new app only when one matches outright.
     var afterOpen = false
+    /// The request's timing record while it waits, when Airglide runs with --timings.
+    var timing = Timings.queued()
 
     init(input: String, spoken: Bool, sourceRule: Rule? = nil) {
         self.input = input
@@ -103,7 +105,7 @@ final class Worker: Identifiable, ObservableObject {
     var visual = VisualTools()
     /// The media this assistant opens and plays. Tests may give it a player of their own.
     var media = PlaybackTools()
-    let editor = EditingTools()
+    let editor = EditingTools(drawings: .onScreen())
     var plan = PlanContext()
     var translation = LiveTranslationState()
     var recap = RecapDeck()
@@ -281,11 +283,11 @@ final class Worker: Identifiable, ObservableObject {
     }
 
     /// True while something this assistant opened or started still shows or plays outside its panel:
-    /// a panel on the other screen, the movie editor, a clip playing in it or an export it runs, media it plays,
-    /// or live translation of what the person says. Closing the assistant would take these away, so it never
-    /// closes by itself while one lasts, and it is never reused for another request.
+    /// a panel on the other screen, the movie editor, a clip playing in it or an export it runs, a diagram or
+    /// clock window, media it plays, or live translation of what the person says. Closing the assistant would
+    /// take these away, so it never closes by itself while one lasts, and it is never reused for another request.
     var hasLiveOutput: Bool {
-        side?.isOpen == true || editor.studio.isLive || media.playing || translation.active
+        side?.isOpen == true || editor.studio.isLive || editor.drawings.isShowing || media.playing || translation.active
     }
 
     /// Readies a finished assistant for an unrelated request, as a new one forked from `source` would start:
@@ -371,6 +373,7 @@ final class Worker: Identifiable, ObservableObject {
         at now: Date = Date()
     ) -> Bool {
         guard self.generation == generation else { return false }
+        Timings.replied(result?.text)
         task = nil
         self.result = result
         error = nil
@@ -393,6 +396,7 @@ final class Worker: Identifiable, ObservableObject {
     @discardableResult
     func fail(message: String, generation: UInt64, at now: Date = Date()) -> Bool {
         guard self.generation == generation else { return false }
+        Timings.failed(message)
         clearCursor()
         followUps.removeAll()
         task = nil
@@ -446,6 +450,7 @@ final class Worker: Identifiable, ObservableObject {
     }
 
     func fly(_ step: Action, in size: CGSize, duration: Double? = nil) {
+        Timings.pointerShown()
         expiry?.cancel()
         let target = step.position(in: size)
         var move = Flight(origin: flight?.target ?? cursorHome, target: target, click: step.action == .click)
@@ -600,10 +605,12 @@ final class WorkLane {
     }
 
     func didChangeDesktop() {
+        Timings.acted(.desktopChange)
         revision += 1
     }
 
     func didChangeDesktop(by workerID: UUID) {
+        Timings.acted(.desktopChange)
         revision += 1
         lastChangedByWorkerID = workerID
     }

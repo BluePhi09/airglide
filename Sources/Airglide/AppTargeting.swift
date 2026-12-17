@@ -28,6 +28,15 @@ enum AppResolution: Equatable {
         return nil
     }
 
+    /// True when the answer names no single app outright: no app, several apps, or only part of a name.
+    /// Apps installed since the catalog was read could change it.
+    var isUncertain: Bool {
+        switch self {
+        case .missing, .ambiguous, .resolved(_, .tokenPrefix): return true
+        default: return false
+        }
+    }
+
     var failureIssue: UserIssue? {
         switch self {
         case let .ambiguous(query, candidates):
@@ -205,6 +214,19 @@ enum AppPromptParser {
         "email", "video", "image", "picture", "screenshot", "chart", "project",
         "draft", "report", "note", "url", "website", "site"
     ]
+
+    /// Last words that name a thing inside an app or on disk, never an app.
+    private static let thingsInApps: Set<String> = [
+        "tab", "tabs", "window", "windows", "menu", "menus", "file", "files", "folder", "folders", "link", "links",
+        "page", "pages", "document", "documents", "button", "dialog", "sidebar", "panel", "downloads", "desktop"
+    ]
+
+    /// True when the words an "open" request names end with a tab, a window, a menu, a file or a link,
+    /// as in "new tab" or "file menu". Used only when no app has that name.
+    static func namesNoApp(_ query: String) -> Bool {
+        guard let last = query.lowercased().split(whereSeparator: { !$0.isLetter }).last else { return false }
+        return thingsInApps.contains(String(last))
+    }
 
     private static let trimChars = CharacterSet.whitespacesAndNewlines
         .union(.punctuationCharacters)
@@ -403,23 +425,106 @@ struct AppCatalog {
     ]
 
     @MainActor private static var cachedInstalled: [AppEntry] = []
+    /// When the kept apps were read, and the app folders' modification dates at that moment.
     @MainActor private static var cacheTime: ContinuousClock.Instant?
+    @MainActor private static var cacheStamp: [String: Date] = [:]
+    @MainActor private static var refreshing: Task<Void, Never>?
+    /// Counts forgotten caches, so a read that started before one is not kept.
+    @MainActor private static var generation = 0
     private static let cacheTTL: Duration = .seconds(30)
+    /// Where the installed apps are read from. Tests replace it.
+    @MainActor static var folders = AppFolders.disk
 
     @MainActor
     static func invalidateCache() {
         cachedInstalled = []
         cacheTime = nil
+        cacheStamp = [:]
+        refreshing = nil
+        generation += 1
+    }
+
+    /// The kept apps with the running ones. Reads the folders first only when no read was kept yet,
+    /// or when apps were added or removed since; an old read is refreshed off the main actor.
+    @MainActor
+    static var live: AppCatalog {
+        if fixedApps != nil { return kept }
+        let now = ContinuousClock.now
+        if cacheTime == nil || folders.stamp(Array(cacheStamp.keys)) != cacheStamp { readFolders(at: now) }
+        refreshIfStale(at: now)
+        return kept
+    }
+
+    /// Installed and running apps that stand in for the ones on this Mac while set, so tests resolve app
+    /// names the same on every Mac. The app leaves this nil.
+    @MainActor static var fixedApps: (installed: [AppEntry], running: [AppEntry])?
+
+    @MainActor
+    private static var kept: AppCatalog {
+        if let fixedApps { return AppCatalog.merged(installed: fixedApps.installed, running: fixedApps.running, known: builtInKnown) }
+        return AppCatalog.merged(installed: cachedInstalled, running: runningApps(), known: builtInKnown)
+    }
+
+    /// Resolves an app request. Words that ask for no app never touch the catalog. The kept apps answer
+    /// at once, after a check of the folders' modification dates. The folders are read once more before
+    /// answering only when apps were added or removed since the kept read, or when the answer names no
+    /// single app outright (no app, several, or only part of a name) and the kept read is older than the
+    /// cache age, so an app installed a moment ago is found at the first try.
+    @MainActor
+    static func resolveLive(_ prompt: String, at now: ContinuousClock.Instant = .now) -> AppResolution {
+        guard AppPromptParser.parse(prompt) != nil else { return .notAnAppRequest }
+        if fixedApps != nil { return kept.resolve(prompt) }
+        if cacheTime == nil || folders.stamp(Array(cacheStamp.keys)) != cacheStamp { readFolders(at: now) }
+        var resolution = kept.resolve(prompt)
+        if resolution.isUncertain, isStale(at: now) {
+            readFolders(at: now)
+            resolution = kept.resolve(prompt)
+        }
+        refreshIfStale(at: now)
+        return resolution
+    }
+
+    /// Reads the folders again off the main actor when the kept read is older than the cache age or none
+    /// was made. Lookups meanwhile answer from the apps already kept.
+    @MainActor
+    static func refreshIfStale(at now: ContinuousClock.Instant = .now) {
+        guard refreshing == nil, isStale(at: now) else { return }
+        let folders = self.folders
+        let started = generation
+        refreshing = Task { @MainActor in
+            let scan = await Task.detached(priority: .utility) { folders.scan() }.value
+            guard AppCatalog.generation == started else { return }
+            AppCatalog.refreshing = nil
+            AppCatalog.keep(scan, at: now)
+        }
+    }
+
+    /// Waits for a refresh started off the main actor.
+    @MainActor
+    static func refreshed() async {
+        await refreshing?.value
     }
 
     @MainActor
-    static var live: AppCatalog {
-        let now = ContinuousClock().now
-        if cacheTime == nil || now - cacheTime! >= cacheTTL {
-            cachedInstalled = scanInstalledApps()
-            cacheTime = now
-        }
-        return AppCatalog.merged(installed: cachedInstalled, running: runningApps(), known: builtInKnown)
+    private static func isStale(at now: ContinuousClock.Instant) -> Bool {
+        guard let cacheTime else { return true }
+        return now - cacheTime >= cacheTTL
+    }
+
+    @MainActor
+    private static func readFolders(at now: ContinuousClock.Instant) {
+        let started = ContinuousClock.now
+        keep(folders.scan(), at: now)
+        Timings.catalogScanned(since: started)
+    }
+
+    /// Keeps a read unless a later one was kept meanwhile.
+    @MainActor
+    private static func keep(_ scan: AppFolders.Scan, at time: ContinuousClock.Instant) {
+        if let cacheTime, cacheTime > time { return }
+        cachedInstalled = scan.apps
+        cacheStamp = scan.stamp
+        cacheTime = time
     }
 
     /// The known apps and the regular apps running now. Apps that are only installed are left out, and so is
@@ -427,7 +532,7 @@ struct AppCatalog {
     /// such as Dock and Siri, whose names end System Settings panes like "Desktop & Dock".
     @MainActor
     static var knownOrRunning: AppCatalog {
-        let running = runningApps().filter { !($0.url?.path.hasPrefix("/System/Library/CoreServices/") ?? false) }
+        let running = (fixedApps?.running ?? runningApps()).filter { !($0.url?.path.hasPrefix("/System/Library/CoreServices/") ?? false) }
         return AppCatalog.merged(installed: [], running: running, known: builtInKnown)
     }
 
@@ -598,8 +703,10 @@ struct AppCatalog {
         }
     }
 
-    private static func scanInstalledApps() -> [AppEntry] {
+    /// Reads every app bundle in the app folders, and the folders' modification dates before each is listed.
+    fileprivate static func scanInstalledApps() -> AppFolders.Scan {
         let fm = FileManager.default
+        var stamp: [String: Date] = [:]
         let homeApps = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
         let roots = [
             URL(fileURLWithPath: "/Applications"),
@@ -633,6 +740,7 @@ struct AppCatalog {
         }
 
         for root in roots {
+            stamp[root.path] = AppFolders.modificationDate(root.path)
             guard let items = try? fm.contentsOfDirectory(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey],
@@ -643,11 +751,13 @@ struct AppCatalog {
                     inspectBundle(at: item)
                 } else if root.path == "/Applications" || root.path == homeApps.path {
                     // Check one subfolder deep for suites like /Applications/Adobe Premiere Pro 2025/
+                    let date = AppFolders.modificationDate(item.path)
                     if let subitems = try? fm.contentsOfDirectory(
                         at: item,
                         includingPropertiesForKeys: nil,
                         options: [.skipsHiddenFiles]
                     ) {
+                        stamp[item.path] = date
                         for sub in subitems where sub.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
                             inspectBundle(at: sub)
                         }
@@ -655,7 +765,31 @@ struct AppCatalog {
                 }
             }
         }
-        return found
+        return AppFolders.Scan(apps: found, stamp: stamp)
+    }
+}
+
+/// The folders apps are installed in. Reading them is the only disk work behind an app request.
+struct AppFolders: Sendable {
+    struct Scan: Sendable {
+        let apps: [AppEntry]
+        /// The modification date of every folder read, which changes when an app is added or removed there.
+        let stamp: [String: Date]
+    }
+
+    /// Reads every installed app.
+    var scan: @Sendable () -> Scan
+    /// The modification dates of these folders now. A folder that is missing has the earliest date.
+    var stamp: @Sendable ([String]) -> [String: Date]
+
+    static let disk = AppFolders(
+        scan: { AppCatalog.scanInstalledApps() },
+        stamp: { paths in Dictionary(uniqueKeysWithValues: paths.map { ($0, AppFolders.modificationDate($0)) }) }
+    )
+
+    static func modificationDate(_ path: String) -> Date {
+        let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.contentModificationDateKey])
+        return values?.contentModificationDate ?? .distantPast
     }
 }
 

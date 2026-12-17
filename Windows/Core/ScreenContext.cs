@@ -448,6 +448,30 @@ static partial class ControlGrounder
 {
     static readonly HashSet<string> buttonRoles = new() { "Button", "SplitButton", "MenuItem", "Hyperlink" };
     static readonly HashSet<string> passiveRoles = new() { "TabItem", "Text", "Group", "Pane", "Custom" };
+
+    /// Narrows the live controls that carry one label to the one a person means, the same way for
+    /// pointing at a control and for pressing it. One control can be reported twice, as the button and
+    /// the text inside it: matches that share their bounds are one target, and the one with an action of
+    /// its own is kept. A split button is reported around its own main part: the part inside is pressed.
+    /// A tab and a button can share a name, as a browser's "New Tab" does: the one button is meant.
+    public static List<T> OneTarget<T>(IReadOnlyList<T> matches, Func<T, CGRect> frame, Func<T, string> role,
+        Func<T, bool> acts)
+    {
+        var live = matches.ToList();
+        if (live.Count > 1)
+            live = live
+                .GroupBy(item => (Math.Round(frame(item).MidX / 3), Math.Round(frame(item).MidY / 3),
+                    Math.Round(frame(item).Width / 3), Math.Round(frame(item).Height / 3)))
+                .Select(group => group.OrderByDescending(acts).ThenBy(item => role(item) == "Text" ? 1 : 0).First())
+                .ToList();
+        if (live.Count > 1)
+            live = live.Where(outer => !(role(outer) == "SplitButton" && live.Any(inner =>
+                !ReferenceEquals(inner, outer) && buttonRoles.Contains(role(inner)) && frame(outer).Contains(frame(inner))))).ToList();
+        if (live.Count > 1 && live.Count(item => buttonRoles.Contains(role(item))) == 1 &&
+            live.All(item => buttonRoles.Contains(role(item)) || passiveRoles.Contains(role(item))))
+            live = live.Where(item => buttonRoles.Contains(role(item))).ToList();
+        return live;
+    }
 }
 
 sealed record TargetQuery(
@@ -736,19 +760,8 @@ static partial class ControlGrounder
             }
         }
 
-        // One control can be reported twice, as the button and the text inside it. Matches that share
-        // their bounds are one target: the one with an action of its own is kept.
-        if (liveOuter.Count > 1)
-            liveOuter = liveOuter
-                .GroupBy(item => (Math.Round(item.Control.Frame.MidX / 3), Math.Round(item.Control.Frame.MidY / 3),
-                    Math.Round(item.Control.Frame.Width / 3), Math.Round(item.Control.Frame.Height / 3)))
-                .Select(group => group.OrderByDescending(item => item.Control.Actions is { Count: > 0 })
-                    .ThenBy(item => item.Control.Role == "Text" ? 1 : 0).First())
-                .ToList();
-        // A tab and a button can share a name, as a browser's "New Tab" does. The one button is meant.
-        if (liveOuter.Count > 1 && liveOuter.Count(item => buttonRoles.Contains(item.Control.Role)) == 1 &&
-            liveOuter.All(item => buttonRoles.Contains(item.Control.Role) || passiveRoles.Contains(item.Control.Role)))
-            liveOuter = liveOuter.Where(item => buttonRoles.Contains(item.Control.Role)).ToList();
+        liveOuter = OneTarget(liveOuter, item => item.Control.Frame, item => item.Control.Role,
+            item => item.Control.Actions is { Count: > 0 });
         if (liveOuter.Count > 1 && query.SpatialHint is { } hint) liveOuter = new() { PickSpatial(liveOuter, hint) };
 
         if (liveOuter.Count == 1)

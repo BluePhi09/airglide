@@ -63,8 +63,15 @@ partial class Bar
 
         public Task<Result> Open(AppTarget target, Desktop display, CancellationToken token) => display.OpenApp(target,token);
 
-        public async Task<IReadOnlyList<ISessionControl>> Scan(int pid, Desktop display, string? label, CancellationToken token) =>
-            await NativeControl.Scan(pid,display.DisplayBounds,label,display.FrontWindow,token: token);
+        public async Task<IReadOnlyList<ISessionControl>> Scan(int pid, Desktop display, string? label, CancellationToken token)
+        {
+            var found = await NativeControl.Scan(pid,display.DisplayBounds,label,display.FrontWindow,token: token);
+            if (found.Count > 0 || label == null || TargetQuery.ParseOrdinalLabel(label) != null) return found;
+            // A labelled search finds nothing in a window too large to search completely, as a browser is.
+            // The snapshot that pointing grounds against decides then, and the press is still reviewed.
+            var resolved = await NativeControl.Resolve("Point to "+label,display.DisplayBounds,pid,display.FrontWindow,token: token);
+            return resolved.Control is { } control ? new[] { control } : found;
+        }
 
         public async Task<ISessionControl?> Locate(string prompt, Desktop display, int pid, CancellationToken token) =>
             (await NativeControl.Resolve(prompt,display.DisplayBounds,pid,display.FrontWindow,token: token)).Control;
@@ -486,6 +493,61 @@ static class SessionDesktopChecks
         {
             bar.Dispose();
             try { if (app is { HasExited: false }) app.Kill(); } catch (InvalidOperationException) { }
+        }
+    }
+
+    [Check]
+    static async Task EdgesNewTabButtonIsPressedOnce()
+    {
+        string edge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            "Microsoft","Edge","Application","msedge.exe");
+        if (!File.Exists(edge))
+        {
+            Checks.Skip("Microsoft Edge is not installed here");
+            return;
+        }
+        // A profile of its own, so no sign-in page or restored tabs are in the way.
+        string profile = Path.Combine(Path.GetTempPath(),"airglide-edge-"+Guid.NewGuid().ToString("N"));
+        var info = new ProcessStartInfo(edge) { UseShellExecute = false };
+        foreach (var part in new[] { "--user-data-dir="+profile,"--no-first-run","--no-default-browser-check",
+                     "--disable-features=msEdgeWelcomePage","--new-window","about:blank" })
+            info.ArgumentList.Add(part);
+        using var app = Process.Start(info);
+        var bar = new Bar(new());
+        try
+        {
+            nint window = 0;
+            if (app == null || !await Checks.Until(() =>
+                {
+                    app.Refresh();
+                    window = app.HasExited ? 0 : app.MainWindowHandle;
+                    return window != 0;
+                },20000))
+            {
+                Checks.Skip("No Microsoft Edge window opened here");
+                return;
+            }
+            bar.Display.Screen = Forms.Screen.PrimaryScreen!.Bounds;
+            SetForegroundWindow(window);
+            await Task.Delay(1500);
+            var session = bar.Session;
+            session.Submit("Click New tab in Microsoft Edge");
+            await Done(session);
+            // What each test said about the button, so a failure says why.
+            string seen = session.Pending == null ? NativeControl.Explain(app.Id,window,bar.Display.DisplayBounds,"New Tab") : "";
+            Checks.Check(session.Pending != null,
+                "The New tab button in Microsoft Edge is one control to press (" + session.Status + " · " + seen + ")");
+            if (session.Pending == null) return;
+            session.Approve();
+            await Done(session);
+            Checks.Check(session.Reply?.Text.StartsWith("Pressed New Tab",StringComparison.OrdinalIgnoreCase) == true,
+                "An allowed press uses the New tab button once (" + (session.Reply?.Text ?? session.Status) + ")");
+        }
+        finally
+        {
+            bar.Dispose();
+            try { if (app is { HasExited: false }) app.Kill(true); } catch (InvalidOperationException) { }
+            try { await Task.Delay(500); Directory.Delete(profile,true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 

@@ -778,4 +778,25 @@ final class ActionExecutionTests: XCTestCase {
         XCTAssertEqual(quitResult.observation.outcome, .windowClosed)
         XCTAssertFalse(quitResult.observation.targetWindowPresent)
     }
+
+    @MainActor
+    func testListedShortcutsPressTheirKeyWithTheModifiersHeld() async throws {
+        let driver = MockDesktopDriver()
+        let desktop = Desktop(id: 1, bounds: testBounds, driver: driver)
+        XCTAssertEqual(try DesktopInput(action: Action(action: .key, text: "cmd+w")), .key(name: "w", modifiers: [.command]))
+        XCTAssertEqual(try DesktopInput(action: Action(action: .key, text: "Command-Shift-Z")),
+                       .key(name: "z", modifiers: [.command, .shift]))
+        XCTAssertEqual(try DesktopInput(action: Action(action: .key, text: "return")), .key(name: "return", modifiers: []))
+        XCTAssertThrowsError(try DesktopInput(action: Action(action: .key, text: "cmd+option+escape")))
+        try await desktop.perform(try DesktopInput(action: Action(action: .key, text: "cmd+w")), for: 4242)
+        XCTAssertEqual(driver.events, [.keyDown(13, [.command], []), .keyUp(13, [.command], [])])
+        driver.events.removeAll()
+        try desktop.perform(Action(action: .key, text: "cmd+["), for: 4242)
+        XCTAssertEqual(driver.events, [.keyDown(33, [.command], []), .keyUp(33, [.command], [])])
+        driver.accessibilityTrusted = false
+        do {
+            try await desktop.perform(KeyShortcut.named("cmd+q")!.input, for: 4242)
+            XCTFail("A shortcut ran without Accessibility")
+        } catch {}
+    }
 }

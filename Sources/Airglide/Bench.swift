@@ -33,26 +33,36 @@ enum Bench {
     }
 
     /// The path a request takes, from the facts runRequest uses, in the order it uses them.
-    static func route(secondary: Bool, tool: @autoclosure () -> Any?, edit: Bool, click: Bool, open: Bool,
-                      locate: Bool, direct: @autoclosure () -> String?, local: Bool, native: Bool, movie: Bool) {
+    /// `shortcut` and `directAlways` describe versions of runRequest with built-in shortcuts and built-in commands
+    /// that run under every model.
+    static func route(secondary: Bool, tool: @autoclosure () -> Any?, edit: Bool, click: Bool, shortcut: Bool = false,
+                      open: Bool, locate: Bool, direct: @autoclosure () -> String?, local: Bool, native: Bool,
+                      movie: Bool, directAlways: Bool = false) {
         guard let marks else { return }
-        marks.add(.route, ["route": routeName(secondary: secondary, tool: tool(), edit: edit, click: click, open: open,
-                                              locate: locate, direct: direct(), local: local, native: native,
-                                              movie: movie)])
+        marks.add(.route, ["route": routeName(secondary: secondary, tool: tool(), edit: edit, click: click,
+                                              shortcut: shortcut, open: open, locate: locate, direct: direct(),
+                                              local: local, native: native, movie: movie, directAlways: directAlways)])
     }
 
-    static func routeName(secondary: Bool, tool: Any?, edit: Bool, click: Bool, open: Bool, locate: Bool,
-                          direct: String?, local: Bool, native: Bool, movie: Bool) -> String {
+    static func routeName(secondary: Bool, tool: Any?, edit: Bool, click: Bool, shortcut: Bool = false, open: Bool,
+                          locate: Bool, direct: String?, local: Bool, native: Bool, movie: Bool,
+                          directAlways: Bool = false) -> String {
         if secondary { return "other_screen" }
         if let tool { return "tool:" + String(String(describing: tool).prefix { $0.isLetter || $0.isNumber }) }
         if edit { return "focused_edit" }
         if click { return "named_click" }
+        if shortcut { return "shortcut" }
         if open { return "open_app" }
         if locate { return "locate_control" }
         if !local && direct == "calculate" { return "calculator" }
         if local { return movie ? "movie_edit" : direct != nil ? "mac_command" : "tools_planner" }
-        if direct != nil && native { return "mac_command" }
+        if direct != nil && (native || directAlways) { return "mac_command" }
         return "model"
+    }
+
+    /// The app is about to bring an app to the front: a named app, a model's open action or the app a request names.
+    static func opened(_ name: String) {
+        marks?.add(.opened, ["app": name])
     }
 
     /// A model request leaves now.
@@ -184,7 +194,7 @@ struct BenchOptions {
 /// What happened during the current request, in order, from any thread.
 final class BenchMarks: @unchecked Sendable {
     enum Kind: String {
-        case submitted, route, modelSent = "model_sent", modelReceived = "model_received", input
+        case submitted, route, modelSent = "model_sent", modelReceived = "model_received", input, opened
     }
 
     struct Mark {
@@ -366,6 +376,8 @@ struct BenchRecord: Encodable {
     var calls = 0
     var inputs: [Input] = []
     var activations: [String] = []
+    /// Apps the app itself set out to bring forward, in order.
+    var opens: [String] = []
     var files: [String] = []
     var timed_out = false
     var ms: [String: Double] = [:]
@@ -704,6 +716,7 @@ final class BenchRunner {
         record.submitted_text = marks.first { $0.kind == .submitted }?.detail["text"]
         record.routes = marks.filter { $0.kind == .route }.compactMap { $0.detail["route"] }
         record.calls = marks.filter { $0.kind == .modelSent }.count
+        record.opens = marks.filter { $0.kind == .opened }.compactMap { $0.detail["app"] }
         record.inputs = marks.filter { $0.kind == .input }.map {
             BenchRecord.Input(kind: $0.detail["kind"] ?? "", value: $0.detail["value"] ?? "",
                               app: $0.detail["app"] ?? "", ms: ms($0.time))

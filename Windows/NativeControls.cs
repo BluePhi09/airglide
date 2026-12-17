@@ -93,7 +93,10 @@ sealed partial class NativeControl
         if (token.IsCancellationRequested || !IsFront(window, pid)) return new();
 
         var liveControls = outcome.Controls.Where(control => control.Surface.IsLiveOuter).ToList();
-        if (ordinalQuery == null) return liveControls;
+        // A label names one control the same way pointing at it does, so a tab never competes with its button.
+        if (ordinalQuery == null)
+            return label == null ? liveControls : ControlGrounder.OneTarget(liveControls, control => control.Frame,
+                control => control.Role, control => control.PreferredAction.IsNativeScoped);
 
         var nodes = liveControls.Select((control, index) => control.ToControlNode(index + 1, pid));
         var lists = SnapshotSelector.OrderedLists(nodes);
@@ -699,7 +702,14 @@ sealed partial class NativeControl
     static bool HitMatches(Drawing.Point point, string runtime, string role, string name, Rect bounds)
     {
         Element? hit;
-        try { hit = Element.FromPoint(new Point(point.X, point.Y)).GetUpdatedCache(hitRequest); }
+        try
+        {
+            hit = Element.FromPoint(new Point(point.X, point.Y)).GetUpdatedCache(hitRequest);
+            // Airglide's own bar is click-through, so the pointer reaches the app below it, but UI Automation
+            // still hits the bar. The app's own element at that point is found from its window instead.
+            if ((int)hit.GetCachedPropertyValue(Element.ProcessIdProperty) == Environment.ProcessId && Below(point) is { } below)
+                hit = below;
+        }
         catch (Exception e) when (IsProviderFailure(e)) { return false; }
         for (int depth = 0; hit != null && depth < 8; depth++)
         {
@@ -721,8 +731,35 @@ sealed partial class NativeControl
     {
         var cache = new CacheRequest { TreeFilter = Automation.RawViewCondition };
         foreach (var property in new[] { Element.RuntimeIdProperty, Element.ControlTypeProperty, Element.IsPasswordProperty,
-            Element.BoundingRectangleProperty, Element.NameProperty }) cache.Add(property);
+            Element.BoundingRectangleProperty, Element.NameProperty, Element.ProcessIdProperty }) cache.Add(property);
         return cache;
+    }
+
+    // The deepest element of the window under the point, ignoring Airglide's click-through windows.
+    // Only branches that hold the point are read, and of the deepest the last in reading order is kept,
+    // as the one drawn on top.
+    static Element? Below(Drawing.Point point)
+    {
+        nint root = GetAncestor(WindowFromPoint(point), 2);
+        if (root == 0 || Pid(root) == Environment.ProcessId) return null;
+        var at = new Point(point.X, point.Y);
+        var deepest = (Node: Element.FromHandle(root).GetUpdatedCache(hitRequest), Depth: 0);
+        var stack = new Stack<(Element Node, int Depth)>();
+        stack.Push(deepest);
+        int read = 0;
+        while (stack.Count > 0 && read < MaximumQueue)
+        {
+            var (node, depth) = stack.Pop();
+            if (depth >= deepest.Depth) deepest = (node, depth);
+            if (depth >= 40) continue;
+            var inside = new List<Element>();
+            for (var child = TreeWalker.ControlViewWalker.GetFirstChild(node, hitRequest); child != null && read++ < MaximumQueue;
+                 child = TreeWalker.ControlViewWalker.GetNextSibling(child, hitRequest))
+                if (child.Cached.BoundingRectangle.Contains(at)) inside.Add(child);
+            // Pushed last to first, so the walk reads them in order.
+            for (int index = inside.Count - 1; index >= 0; index--) stack.Push((inside[index], depth + 1));
+        }
+        return deepest.Node;
     }
 
     /// Refuses a pointer position that is not inside the front window of `pid`.
@@ -867,6 +904,75 @@ sealed partial class NativeControl
     }
 
 #if DEBUG
+    /// What the desktop checks print when a named control is not offered: each test it passes or fails.
+    static string Describe(Element? element)
+    {
+        if (element == null) return "none";
+        try
+        {
+            var info = element.Cached;
+            return $"{info.ControlType.ProgrammaticName.Split('.').Last()} '{info.Name}' {info.BoundingRectangle} " +
+                string.Join(".", (int[])element.GetCachedPropertyValue(Element.RuntimeIdProperty));
+        }
+        catch (Exception e) { return e.GetType().Name; }
+    }
+
+    static string HitChain(Drawing.Point point)
+    {
+        var links = new List<string>();
+        try
+        {
+            var hit = Element.FromPoint(new Point(point.X, point.Y)).GetUpdatedCache(hitRequest);
+            for (int depth = 0; hit != null && depth < 8; depth++)
+            {
+                var info = hit.Cached;
+                links.Add($"{info.ControlType.ProgrammaticName.Split('.').Last()} '{info.Name}' {info.BoundingRectangle} " +
+                    string.Join(".", (int[])hit.GetCachedPropertyValue(Element.RuntimeIdProperty)));
+                hit = TreeWalker.RawViewWalker.GetParent(hit, hitRequest);
+            }
+        }
+        catch (Exception e) { links.Add(e.GetType().Name); }
+        return string.Join(" < ", links);
+    }
+
+    internal static string Explain(int pid, nint window, CGRect display, string name)
+    {
+        var notes = new List<string> { $"trusted={IsTrusted(pid)} front={IsFront(window, pid)}" };
+        try
+        {
+            var full = DiscoverFull(pid, window, ResolveDisplayID(display), display, null, false, false,
+                OverlayExclusionPolicy.AirglideDefault, CancellationToken.None);
+            notes.Add($"discovered={full.Controls.Count}");
+            var request = Metadata();
+            using var scope = request.Activate();
+            var queue = new Queue<Element>();
+            queue.Enqueue(Element.FromHandle(window));
+            int read = 0;
+            while (queue.Count > 0 && read++ < 3000)
+            {
+                var node = queue.Dequeue();
+                var info = node.Cached;
+                if (info.Name == name)
+                {
+                    string role = RoleName(node);
+                    var described = Describe(node, role, false);
+                    var point = Center(info.BoundingRectangle);
+                    notes.Add($"{role} enabled={info.IsEnabled} offscreen={info.IsOffscreen} described={described != null} " +
+                        $"pressable={Desktop.roles.Any(type => type.ProgrammaticName.EndsWith("." + role, StringComparison.Ordinal))} " +
+                        $"hidden={hidden.Contains(info.ControlType)} onDisplay={display.Contains(new CGPoint(point.X, point.Y))} display={display} " +
+                        $"root={GetAncestor(WindowFromPoint(point), 2) == window} " +
+                        $"hit={(described != null && HitMatches(point, described.Runtime, role, described.Name, described.Bounds))} " +
+                        $"runtime={described?.Runtime} bounds={info.BoundingRectangle} point={point.X},{point.Y} chain=" + HitChain(point) +
+                        " below=" + Describe(Below(point)));
+                }
+                for (var child = walker.GetFirstChild(node, request); child != null; child = walker.GetNextSibling(child, request))
+                    queue.Enqueue(child);
+            }
+        }
+        catch (Exception e) { notes.Add(e.GetType().Name + ": " + e.Message); }
+        return string.Join(" · ", notes);
+    }
+
     /// What the desktop checks print when a popup was not recognized.
     internal static string Trace(nint window, int pid)
     {

@@ -9,6 +9,8 @@ enum Vault {
     }
 
     static func read(account: String) throws -> String {
+        let started = ContinuousClock.now
+        defer { Timings.keyRead(since: started) }
         var options = query(account)
         options[kSecReturnData as String] = true
         var item: CFTypeRef?
@@ -16,6 +18,14 @@ enum Vault {
         if result == errSecItemNotFound { return "" }
         guard result == errSecSuccess, let data = item as? Data else { throw UserIssue("Keychain access denied.") }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Whether a key is saved for the account. Only the item's attributes are asked for, never the key.
+    static func contains(account: String) -> Bool {
+        var options = query(account)
+        options[kSecReturnAttributes as String] = true
+        var item: CFTypeRef?
+        return SecItemCopyMatching(options as CFDictionary, &item) == errSecSuccess
     }
 
     static func write(_ key: String, account: String) throws {
@@ -148,7 +158,7 @@ struct Preferences: View {
                                     Text(profile.settings.provider.rawValue).font(.caption).foregroundStyle(.secondary)
                                 }.lineLimit(1)
                                 Spacer()
-                                if profile.id == model.library.selected {
+                                if session.launchSettings == nil && profile.id == model.library.selected {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
                                         .accessibilityLabel("Active")
                                 }
@@ -437,11 +447,13 @@ struct Preferences: View {
                 if model.draft.settings.usesScreen {
                     Text("Each step sends your display to this model. Without Screen Recording access, Airglide uses text only.")
                         .foregroundStyle(.secondary).font(.callout)
-                    Toggle(automatic ? "Allow automatic desktop actions" : "Allow desktop actions with individual approval",
-                           isOn: $model.draft.settings.allowActions)
-                    Text("Manage Screen Recording and Accessibility in the Airglide menu under Permissions.")
-                        .foregroundStyle(.secondary).font(.callout)
                 }
+                Toggle(automatic ? "Allow automatic desktop actions" : "Allow desktop actions with individual approval",
+                       isOn: $model.draft.settings.allowActions)
+                Text(ProfileSetupModel.actionsNote(allowActions: model.draft.settings.allowActions))
+                    .foregroundStyle(.secondary).font(.callout)
+                Text("Manage Screen Recording and Accessibility in the Airglide menu under Permissions.")
+                    .foregroundStyle(.secondary).font(.callout)
                 let warnings = model.permissionWarnings(for: permissions.snapshot)
                 if !warnings.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -457,7 +469,7 @@ struct Preferences: View {
                                     permissions.openSettings(for: .screenRecording)
                                 }
                             }
-                            if !permissions.snapshot.accessibility && model.draft.settings.usesScreen && model.draft.settings.allowActions {
+                            if !permissions.snapshot.accessibility && model.draft.settings.allowActions {
                                 Button("Accessibility Settings") {
                                     permissions.openSettings(for: .accessibility)
                                 }

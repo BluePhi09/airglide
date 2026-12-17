@@ -1,5 +1,6 @@
 {
   "TextEdit has the caret in an empty document.": [],
+  "No chart has been made yet.": [],
   "TextEdit has an unsaved document.": [{"keys": "cmd+n"}, {"type": "Draft"}],
   "TextEdit's Save dialog is open.": [{"keys": "cmd+n"}, {"type": "Draft"}, {"keys": "cmd+s", "wait": 1200}],
   "A word was just typed in TextEdit.": [{"type": "invoice"}],

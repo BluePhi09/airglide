@@ -24,13 +24,17 @@ enum ConversationTool {
     case translation(TranslationCommand)
     case recap(RecapCommand)
     case comments(CommentReadAloudRequest)
+    case setupCheck
 
     init?(_ input: String, current: Worker, spoken: Bool) {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let selection = SelectionImport(phrase: trimmed) {
+        if SetupCheck.matches(trimmed) {
+            self = .setupCheck
+        } else if let selection = SelectionImport(phrase: trimmed) {
             self = .selection(selection)
         } else if let prefix = trimmed.range(of: #"(?i)^draft (?:the )?chart (?:for|to) +"#, options: .regularExpression) {
-            self = .chartDraft(String(trimmed[prefix.upperBound...]))
+            let words = String(trimmed[prefix.upperBound...])
+            self = .chartDraft(EmailAddress.parse(words, spoken: spoken) ?? words)
         } else if let command = TranslationCommand.parse(input) {
             self = .translation(command)
         } else if spoken && current.translation.active {
@@ -81,7 +85,7 @@ enum ConversationTool {
     }
 
     func perform(_ prompt: String, worker: Worker, display: Desktop, config: Settings,
-                 selection: String = "") async throws -> Action {
+                 launch: LaunchModel? = nil, selection: String = "") async throws -> Action {
         try Task.checkCancellation()
         let message: String
         switch self {
@@ -99,7 +103,7 @@ enum ConversationTool {
             message = "Local · " + (try await worker.productivity.perform(prompt, display: display))
         case .visual:
             let earlier = worker.visual.lastArtifactURL
-            message = try await worker.visual.perform(prompt, display: display)
+            message = try await worker.visual.perform(prompt, display: display, drawings: worker.editor.drawings)
             if let saved = worker.visual.lastArtifactURL, saved != earlier { worker.tools.recordSaved(saved) }
         case .editing:
             message = try await worker.editor.perform(prompt, display: display)
@@ -126,7 +130,9 @@ enum ConversationTool {
                 worker.translation.apply(command)
                 return Action(action: .done, dismiss: true)
             case .translateOnce(let text, let language):
-                let result = try await TranslationHandoff.handoff(utterance: text, targetLanguage: language, settings: config)
+                let result = try await TranslationHandoff.handoff(utterance: text, targetLanguage: language, settings: config,
+                                                                  key: launch?.key(for: config),
+                                                                  effort: launch?.effort(for: config))
                 try Task.checkCancellation()
                 worker.translation.record(result)
                 message = result.translatedText
@@ -147,6 +153,12 @@ enum ConversationTool {
         case .comments(let request):
             let comments = selection.split(whereSeparator: \.isNewline).map { AudienceComment(author: "", text: String($0)) }
             message = try CommentReadAloud.select(from: comments, limit: request.count, reaction: "").spokenScript
+        case .setupCheck:
+            worker.progress = "Checking setup"
+            let findings = try await SetupCheck.run(settings: config) { worker.progress = $0 }
+            // The reply names the most important finding. The setup view shows them all, each with its fix.
+            if !findings.isEmpty { NotificationCenter.default.post(name: .openSetupCheck, object: nil) }
+            message = SetupCheck.summary(findings)
         }
         return Action(action: .done, message: message)
     }

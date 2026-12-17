@@ -485,7 +485,9 @@ enum ProviderCatalog {
         let recommendation: ModelRecommendation?
         if let only = candidates.first, only.availability != .unavailable {
             let screen = settings.provider == .tools ? false : (settings.provider == .custom ? settings.usesScreen : only.capabilities.vision.isSupported)
-            let actions = settings.provider == .tools ? false : (screen && only.capabilities.desktopActions.isSupported)
+            let actions = settings.provider == .tools ? false
+                : screen ? only.capabilities.desktopActions.isSupported
+                : only.capabilities.vision.supported == nil && (probeResult?.verifiedStructuredAction ?? true)
             var gaps = only.notes
             gaps.insert(reason, at: 0)
             recommendation = ModelRecommendation(
@@ -862,22 +864,27 @@ enum ProviderCatalog {
     }
 
     private static func extractAnthropicCapabilities(id: String, item: [String: Any]) -> ModelCapabilities {
-        let lower = id.lowercased()
         let text = CapabilityValue(true, provenance: .apiMetadata, detail: "Listed on Anthropic Messages API.")
+        // The Models API reports each ability as {"supported": Bool}, e.g. capabilities.image_input.supported.
+        // An older flat "vision" Bool still counts.
+        let reported = item["capabilities"] as? [String: Any]
+        func supported(_ key: String) -> Bool? {
+            (reported?[key] as? Bool) ?? ((reported?[key] as? [String: Any])?["supported"] as? Bool)
+        }
         let vision: CapabilityValue
-        if let explicit = (item["capabilities"] as? [String: Any])?["vision"] as? Bool {
+        if let explicit = supported("image_input") ?? supported("vision") {
             vision = CapabilityValue(explicit, provenance: .apiMetadata)
-        } else if lower.contains("claude-3") || lower.contains("claude-4") || lower.contains("claude-sonnet-4")
-                    || lower.contains("claude-opus-4") || lower.contains("claude-haiku-4") {
-            vision = CapabilityValue(true, provenance: .inferred, detail: "Claude 3+ family supports image input.")
         } else {
-            vision = CapabilityValue(nil, provenance: .unknown, detail: "Vision capability not reported by API.")
+            // Every model this API lists takes image input, whatever its version number, unless it says otherwise.
+            vision = CapabilityValue(true, provenance: .inferred, detail: "Models listed by this API take image input.")
         }
         let json = CapabilityValue(true, provenance: .inferred, detail: "Anthropic Messages models support structured JSON responses.")
         let tools = CapabilityValue(true, provenance: .inferred, detail: "Anthropic Messages models support tool workflows.")
         let actions = CapabilityValue(vision.supported, provenance: vision.provenance,
                                       detail: vision.isSupported ? "Supports screen context and JSON desktop actions." : "Vision capability unverified.")
-        return ModelCapabilities(text: text, vision: vision, structuredJSON: json, tools: tools, desktopActions: actions, pace: extractPace(item: item))
+        let structured = supported("structured_outputs").map { CapabilityValue($0, provenance: .apiMetadata) } ?? json
+        return ModelCapabilities(text: text, vision: vision, structuredJSON: structured, tools: tools, desktopActions: actions,
+                                 pace: extractPace(item: item))
     }
 
     private static func extractGeminiCapabilities(id: String, item: [String: Any], methods: [String]) -> ModelCapabilities {
@@ -889,7 +896,7 @@ enum ProviderCatalog {
         if let modalities = (item["supportedInputModalities"] as? [String]) ?? (item["inputModalities"] as? [String]) {
             let hasImage = modalities.contains { $0.lowercased().contains("image") }
             vision = CapabilityValue(hasImage, provenance: .apiMetadata)
-        } else if lower.contains("gemini-1.5") || lower.contains("gemini-2") || lower.contains("gemini-3") || lower.contains("gemini-4") || lower.contains("vision") {
+        } else if lower.hasPrefix("gemini-") || lower.contains("vision") {
             vision = CapabilityValue(true, provenance: .inferred, detail: "Multimodal Gemini family supports inline image input.")
         } else {
             vision = CapabilityValue(nil, provenance: .unknown, detail: "Vision capability not reported by API.")
@@ -925,7 +932,7 @@ enum ProviderCatalog {
 
     private static func inferOpenAIVision(_ lower: String) -> Bool? {
         if lower.contains("gpt-4o") || lower.contains("gpt-4.1") || lower.contains("gpt-5") || lower.contains("gpt-6")
-            || lower.contains("o3") || lower.contains("o4") || lower.contains("vision") || lower.contains("vl")
+            || lower.range(of: #"(^|[^a-z0-9])(o3|o4)([^0-9]|$)|(^|[^a-z])(vision|vl)([^a-z]|$)"#, options: .regularExpression) != nil
             || lower.contains("pixtral") || lower.contains("llava") || lower.contains("qwen2.5-vl") || lower.contains("qwen2-vl")
             || lower.contains("claude-3") || lower.contains("claude-4") || lower.contains("gemini-2") || lower.contains("gemini-1.5") {
             return true
@@ -1075,7 +1082,9 @@ enum ProviderCatalog {
     ) -> ModelRecommendation? {
         guard let best = candidates.first(where: { $0.availability != .unavailable }) else { return nil }
         let screenContext = provider != .tools && best.capabilities.vision.isSupported
-        let allowActions = provider != .tools && screenContext && best.capabilities.desktopActions.isSupported
+        // Sight unknown is not "cannot act": actions run through Accessibility without screen context.
+        let allowActions = provider != .tools && (screenContext ? best.capabilities.desktopActions.isSupported
+                                                                : best.capabilities.vision.supported == nil)
         var gaps = best.notes
         if provider != .tools && !screenContext {
             gaps.append("Recommended for text-only use because no vision-capable model was available for this key.")
@@ -1085,6 +1094,8 @@ enum ProviderCatalog {
             reason = "Recommended for Mac tools JSON planning."
         } else if screenContext && allowActions {
             reason = "Recommended for screen context and desktop guidance."
+        } else if allowActions {
+            reason = "Best available model for this key. It can act through Accessibility without screen context."
         } else {
             reason = "Best available model for this key (text assistant)."
         }

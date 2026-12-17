@@ -55,6 +55,18 @@ struct KeyModifiers: OptionSet, Hashable, Sendable {
     }
 }
 
+extension KeyShortcut {
+    /// The modifier keys held while the key is pressed.
+    var modifiers: KeyModifiers {
+        var held: KeyModifiers = []
+        if command { held.insert(.command) }
+        if shift { held.insert(.shift) }
+        return held
+    }
+
+    var input: DesktopInput { .key(name: key, modifiers: modifiers) }
+}
+
 enum DesktopKeyCode {
     private static let table: [String: CGKeyCode] = [
         "return": 36, "enter": 76, "tab": 48, "space": 49,
@@ -108,7 +120,7 @@ enum DesktopInput: Equatable, Sendable {
             guard let name = valid.text else {
                 throw UserIssue("Invalid action from model. Try again.")
             }
-            self = .key(name: name)
+            self = KeyShortcut.named(name)?.input ?? .key(name: name)
         case .type:
             guard let text = valid.text else {
                 throw UserIssue("Invalid action from model. Try again.")

@@ -53,11 +53,16 @@ jobs:
         run: dotnet build Airglide.csproj --no-restore
       - name: Run the built-in desktop checks
         run: |
+          # Twice, so a check that only passes on a lucky run shows up here.
           $binary = "./bin/Debug/net8.0-windows/win-x64/Airglide.exe"
-          $result = Start-Process $binary -ArgumentList "--test", "$PWD/checks.txt", "--animate", "--recordable" -PassThru -Wait
-          Get-Content ./checks.txt
-          if ($result.ExitCode -ne 0 -or !(Select-String -Path ./checks.txt -SimpleMatch "All selected checks passed.")) {
-            throw "Windows checks failed"
+          foreach ($run in 1, 2) {
+            $report = "$PWD/checks-$run.txt"
+            $result = Start-Process $binary -ArgumentList "--test", $report, "--animate", "--recordable" -PassThru -Wait
+            Write-Output "CHECK RUN $run"
+            Get-Content $report
+            if ($result.ExitCode -ne 0 -or !(Select-String -Path $report -SimpleMatch "All selected checks passed.")) {
+              throw "Windows checks failed on run $run"
+            }
           }
       - name: Print the measurements and small previews of the pictures
         if: always() && startsWith(github.ref, 'refs/heads/claude/')
@@ -86,6 +91,6 @@ jobs:
         with:
           name: windows-checks
           path: |
-            Windows/checks.txt
+            Windows/checks-*.txt
             Windows/artifacts/**
           if-no-files-found: ignore

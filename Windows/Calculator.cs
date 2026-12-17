@@ -60,7 +60,9 @@ static partial class Calculator
         nint before = GetForegroundWindow();
         try { Process.Start(new ProcessStartInfo(app) { UseShellExecute = true })?.Dispose(); }
         catch (System.ComponentModel.Win32Exception) { return null; }
-        for (int i = 0; i < 40; i++)
+        // A first launch can take several seconds before Calculator is in front with its buttons.
+        var launch = Stopwatch.StartNew();
+        while (launch.Elapsed < TimeSpan.FromSeconds(12))
         {
             await Task.Delay(75, token);
             nint window = GetForegroundWindow();
@@ -79,6 +81,7 @@ static partial class Calculator
         if (await Open(sequence, token) is not var (window, buttons)) return false;
         opened = window;
         GetWindowThreadProcessId(window, out int owner);
+        string entry = "";
         foreach (char key in sequence)
         {
             token.ThrowIfCancellationRequested();
@@ -94,31 +97,62 @@ static partial class Calculator
                 display.Show(new("point", "", (centre.X - display.Screen.X + .5) / display.Screen.Width, (centre.Y - display.Screen.Y + .5) / display.Screen.Height));
                 await Task.Delay(95, token);
             }
-            object? pressed = await Bounded(() =>
+            async Task<bool> Press() => await Bounded(() =>
             {
                 if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out object pattern)) return null;
                 ((InvokePattern)pattern).Invoke();
                 return pattern;
-            }, 1500, token);
-            if (pressed == null) throw new UserIssue("Keep Calculator in front while entering a calculation.");
-            await Task.Delay(55, token);
+            }, 1500, token) != null;
+            if (!await Press()) throw new UserIssue("Keep Calculator in front while entering a calculation.");
+            // Confirm a digit or clear landed by reading the display; one that did not is pressed once more.
+            // Operators leave the display as it was, so only the pause follows them.
+            string? expected = key == 'C' ? "0" : char.IsDigit(key) ? entry += key : null;
+            if (!char.IsDigit(key)) entry = "";
+            if (expected != null && !await Shows(window, expected, token))
+            {
+                if (!await Press() || !await Shows(window, expected, token))
+                    throw new UserIssue("Keep Calculator in front while entering a calculation.");
+            }
+            else await Task.Delay(55, token);
         }
         return true;
     }
 
+    // The display's digits: "Display is 1,234" reads as "1234". A display that cannot be read counts as showing it.
+    internal static string Digits(string shown) => new(shown.Where(char.IsDigit).ToArray());
+
+    static Element? Display(nint window)
+    {
+        var names = displays.Select(id => (UICondition)new PropertyCondition(Element.AutomationIdProperty, id)).ToArray();
+        return Element.FromHandle(window).FindFirst(TreeScope.Descendants, new OrCondition(names));
+    }
+
+    static async Task<bool> Shows(nint window, string digits, CancellationToken token)
+    {
+        var wait = Stopwatch.StartNew();
+        while (true)
+        {
+            string? shown = await Bounded(() => Display(window)?.Current.Name, 800, token);
+            if (shown == null) { await Task.Delay(55, token); return true; }
+            if (Digits(shown) == digits) return true;
+            if (wait.ElapsedMilliseconds > 1000) return false;
+            await Task.Delay(30, token);
+        }
+    }
+
 #if DEBUG
-    /// What the Calculator opened by Enter shows now, then closes it.
-    internal static async Task<string?> ReadAndClose(CancellationToken token)
+    /// What the Calculator opened by Enter shows now.
+    internal static string? Shown()
     {
         nint window = opened;
         if (window == 0 || !IsWindow(window)) return null;
-        string? shown = await Bounded(() =>
-        {
-            var names = displays.Select(id => (UICondition)new PropertyCondition(Element.AutomationIdProperty, id)).ToArray();
-            return Element.FromHandle(window).FindFirst(TreeScope.Descendants, new OrCondition(names))?.Current.Name;
-        }, 1500, token);
-        PostMessage(window, 0x0010, 0, 0);
-        return shown;
+        try { return Display(window)?.Current.Name; }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or COMException or ArgumentException) { return null; }
+    }
+
+    internal static void Close()
+    {
+        if (opened != 0 && IsWindow(opened)) PostMessage(opened, 0x0010, 0, 0);
     }
 
     /// Ends any Calculator a check started, so it cannot come to the front later.

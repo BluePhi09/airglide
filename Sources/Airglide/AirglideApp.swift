@@ -150,12 +150,20 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private var hotKey: EventHotKeyRef?
     private var sideDeskPreview: SideDesk?
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.contains("--check-setup") {
+            let chosen = ModelLibrary.load().active?.settings ?? Settings()
+            SetupCheck.printReportAndExit(settings: CommandLine.arguments.contains("--local") ? Settings.localLaunch : chosen,
+                                          testConnection: CommandLine.arguments.contains("--test-connection"))
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         guard let screen = NSScreen.main else { return }
         session = Session(desktop: Desktop(screen: screen), speech: Bench.dictation)
+        Timings.announce()
         if CommandLine.arguments.contains("--local") {
-            session.launchSettings = Settings(provider: .tools, endpoint: Provider.tools.endpoint, model: "local")
+            session.launchSettings = .localLaunch
         }
+        let launchIssue = session.applyLaunchOptions()
         Bench.attach(session)
         canvas = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
@@ -207,6 +215,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         shortcuts()
         NotificationCenter.default.addObserver(self, selector: #selector(updateScreen),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(checkSetup), name: .openSetupCheck, object: nil)
         if CommandLine.arguments.contains("--side-desk-preview") {
             // Puts a side desk panel on the main screen so the pointer sweep can reach it.
             let desk = SideDesk(session.desktop)
@@ -221,6 +230,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
             show()
             if preview { session.demo() }
         }
+        if let launchIssue { session.status = launchIssue }
     }
 
     private func layoutPanels() {
@@ -336,9 +346,15 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         openPreferences(voice: false, setup: true)
     }
 
-    private func openPreferences(voice: Bool, setup: Bool = false) {
+    @objc private func checkSetup() {
+        openPreferences(voice: false, setup: true, check: true)
+    }
+
+    private func openPreferences(voice: Bool, setup: Bool = false, check: Bool = false) {
         let draft = session.draft
-        session.stop()
+        // The setup check leaves the session running, so the reply that answered it is read to the end
+        // and is back on screen when the setup view closes.
+        if !check { session.stop() }
         canvas.orderOut(nil)
         for panel in panels.values { panel.orderOut(nil) }
         session.draft = draft
@@ -351,7 +367,13 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         if setup {
             let connect = !UserDefaults.standard.bool(forKey: AccessSetup.completedKey)
                 && session.models.profiles.isEmpty && session.launchSettings == nil
-            controller = NSHostingController(rootView: AccessSetup { [weak self] in
+            let manageModels: () -> Void = { [weak self] in
+                self?.preferences?.close()
+                DispatchQueue.main.async { self?.configure() }
+            }
+            controller = NSHostingController(rootView: AccessSetup(settings: { [weak self] in
+                self?.session?.settings ?? Settings()
+            }, manageModels: manageModels) { [weak self] in
                 self?.preferences?.close()
                 if connect {
                     DispatchQueue.main.async { self?.configure() }
@@ -368,7 +390,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         let window = NSWindow(contentViewController: controller)
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        window.title = setup ? "Airglide Permissions" : "Airglide Settings"
+        window.title = setup ? (check ? "Airglide Setup" : "Airglide Permissions") : "Airglide Settings"
         window.delegate = self
         window.center()
         preferences = window
@@ -411,6 +433,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         menu.addItem(.separator())
         menu.addItem(withTitle: "Speak Replies", action: #selector(toggleOutput), keyEquivalent: "")
         menu.addItem(withTitle: "Rules…", action: #selector(showRules), keyEquivalent: "")
+        menu.addItem(withTitle: "Check Setup…", action: #selector(checkSetup), keyEquivalent: "")
         menu.addItem(withTitle: "Permissions…", action: #selector(permissions), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(configure), keyEquivalent: ",")
         menu.addItem(.separator())

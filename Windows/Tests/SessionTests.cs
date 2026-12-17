@@ -693,6 +693,29 @@ public class SessionTests
     });
 
     [Fact]
+    public void EdgesNewTabButtonIsPressedOnceAmongTheShapesEdgeReports() => MainActor.Run(async () =>
+    {
+        var (session, desktop, _) = Sessions.Make();
+        // The tab of a new page, the split button around the toolbar button, the button, and the text in it.
+        var tab = new FakeControl { Name = "New Tab", Role = "TabItem", Frame = new(10, 5, 220, 30) };
+        var split = new FakeControl { Name = "New Tab", Role = "SplitButton", Frame = new(236, 3, 60, 34) };
+        var button = new FakeControl { Name = "New Tab", Role = "Button", Frame = new(240, 5, 30, 30) };
+        var text = new FakeControl { Name = "New Tab", Role = "Text", Frame = new(240, 5, 30, 30) };
+        desktop.Controls.AddRange(new[] { tab, split, button, text });
+        desktop.Front = "msedge";
+        desktop.Title = "New Tab - Microsoft Edge";
+        session.Submit("Click New tab in Microsoft Edge");
+        for (int i = 0; i < 50 && session.Pending == null && session.Current.Running; i++) await Task.Delay(1);
+        Assert.NotNull(session.Pending);
+        session.Approve();
+        await session.Current.Settled(desktop.Clock);
+        Assert.Equal(1, button.Presses);
+        Assert.Equal(0, tab.Presses + split.Presses + text.Presses);
+        Assert.StartsWith("Pressed New Tab", session.Reply?.Text);
+        session.Stop();
+    });
+
+    [Fact]
     public void AnAppHeardAsAndAnAppIsReadAsInIt() => MainActor.Run(async () =>
     {
         var (session, desktop, _) = Sessions.Make();
@@ -913,6 +936,47 @@ public class SessionTests
         Assert.Equal("Finish the request by voice or typing", session.Status);
         Assert.Single(session.Workers);
         session.StopVoice();
+    });
+
+    [Theory]
+    [InlineData("Add to the diagram, speech under voice control.", typeof(ConversationTool.Visual))]
+    [InlineData("Export Diagram as PINGE.", typeof(ConversationTool.Visual))]
+    [InlineData("Draw clock", typeof(ConversationTool.Editing))]
+    [InlineData("Set the clock to 10/10", typeof(ConversationTool.Editing))]
+    [InlineData("Chart selected table.", typeof(ConversationTool.Selection))]
+    public void SpokenDiagramClockAndChartCommandsReachTheirTool(string heard, Type kind) => MainActor.Run(async () =>
+    {
+        var (session, desktop, speech) = Sessions.Make();
+        session.ToggleMic();
+        speech.Hear!(heard, true);
+        desktop.Clock.Advance(1500);
+        for (int i = 0; i < 5; i++) await Task.Yield();
+        var worker = session.Current;
+        Assert.True(session.Workers.Count == 1, session.Status);
+        // Time passes until the task ends. The tool's own local review is approved; a movie export is never reviewed.
+        var reviews = new List<string>();
+        for (int i = 0; i < 400 && worker.Running; i++)
+        {
+            if (session.Pending is { } review)
+            {
+                reviews.Add(review.Label);
+                session.Approve();
+            }
+            desktop.Clock.Advance(100);
+            await Task.Delay(1);
+        }
+        Assert.False(worker.Running, worker.Progress);
+        await worker.Finished();
+        Assert.DoesNotContain(reviews, label => label.Contains("movie", StringComparison.OrdinalIgnoreCase) ||
+            label.Contains("export", StringComparison.OrdinalIgnoreCase));
+        Assert.True(reviews.Count <= 1, string.Join(" / ", reviews));
+        Assert.IsType(kind, ConversationTool.From(worker.Title, worker, true));
+        Assert.NotEqual("Choose a model in Settings to continue.", session.Status);
+        Assert.NotEqual("Choose a model in Settings to continue.", worker.Error);
+        Assert.False(worker.Editing);
+        Assert.DoesNotContain(desktop.Calls, call => call.Contains("export", StringComparison.OrdinalIgnoreCase) && call.Contains("movie"));
+        session.StopVoice();
+        session.Stop();
     });
 
     [Fact]
