@@ -68,6 +68,8 @@ run() {
 
 run overlay true idle
 run preview true idle --demo
+# The processor time the app uses while nothing happens: microphone off, listening, and the bar hidden.
+run idle-cpu true idle-cpu --idle-report
 # The first-run window: where it opens, whether it has the keyboard, and whether one click acts.
 run first-launch false setup --window-report
 via=open

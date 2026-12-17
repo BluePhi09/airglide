@@ -5,14 +5,15 @@ import ApplicationServices
 // repeated passes over the mark, a hover, a click and a drag of the mark.
 // Exits 0 when the app is still running at the end, 1 when it died.
 // Modes: idle, tasks, setup (the first-run window's checks, then the idle sweep),
-// setup-only (the first-run window's checks alone), open-again (requests that open apps again)
-// and keys-land (keys sent to Safari opened again and to Calculator, which must all land).
+// setup-only (the first-run window's checks alone), open-again (requests that open apps again),
+// keys-land (keys sent to Safari opened again and to Calculator, which must all land)
+// and idle-cpu (the processor time the app uses while nothing happens, with the pointer still).
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 2, let pid = pid_t(arguments[1]) else {
-    print("usage: pointer-sweep <pid> [screenshot-directory] [idle|tasks|setup|setup-only|open-again|keys-land]")
+    print("usage: pointer-sweep <pid> [screenshot-directory] [idle|tasks|setup|setup-only|open-again|keys-land|idle-cpu]")
     exit(2)
 }
 let shots = arguments.count >= 3 ? arguments[2] : nil
@@ -121,6 +122,12 @@ if mode == "open-again" {
 if mode == "keys-land" {
     runKeysLand()
     check("the keys sent to Safari opened again and to Calculator")
+    finish()
+}
+
+if mode == "idle-cpu" {
+    runIdleCPU()
+    check("the idle windows")
     finish()
 }
 
@@ -1423,4 +1430,149 @@ func runKeysLand() {
     calculatorStep("press 7", reply: "Pressed 7 in Calculator", display: "7")
     calculatorStep("add 2 and 2", reply: "2 plus 2 is 4", display: "4")
     calculatorStep("press 7", reply: "Pressed 7 in Calculator", display: "7")
+}
+
+// MARK: - Processor time while nothing happens
+
+/// The app left alone once it has settled, with the pointer still: with the microphone off, with listening switched
+/// on (on a runner without a microphone, as far as the app gets without one), and with the bar hidden from Airglide's
+/// menu bar menu. Each window prints the processor time `ps` gives at both ends, the idle report lines the app wrote
+/// meanwhile, then the busiest part of a five second `sample` of the app taken right after. It prints numbers and
+/// fails nothing: a shared runner is too noisy for a threshold.
+func runIdleCPU() {
+    let rest = CGPoint(x: frame.width * 0.25, y: frame.height * 0.55)
+    move(to: rest)
+    print("sweep: idle: Airglide shows \(shownTexts(of: application).joined(separator: " ")); settling for 15 s")
+    Thread.sleep(forTimeInterval: 15)
+    idleWindow("microphone off")
+
+    openField()
+    key(2, flags: .maskCommand)
+    usleep(800_000)
+    move(to: rest)
+    usleep(1_200_000)
+    print("sweep: idle: listening switched on; Airglide shows \(shownTexts(of: application).joined(separator: " "))")
+    Thread.sleep(forTimeInterval: 8)
+    idleWindow("listening without a microphone")
+
+    if hideFromMenuBar() {
+        move(to: rest)
+        Thread.sleep(forTimeInterval: 5)
+        idleWindow("bar hidden")
+    }
+}
+
+/// Leaves the app alone for `seconds` and prints the processor time it used, from `ps` at both ends, then the idle
+/// report lines it wrote meanwhile, then the top of a five second sample taken after the window.
+func idleWindow(_ name: String, seconds: Double = 30) {
+    skipAppLog()
+    let before = processorTime()
+    let started = Date()
+    Thread.sleep(forTimeInterval: seconds)
+    let after = processorTime()
+    let wall = Date().timeIntervalSince(started)
+    let used = after.seconds - before.seconds
+    print("sweep: idle \(name): \(String(format: "%.2f", used)) s of processor time in \(String(format: "%.1f", wall)) s, "
+          + "\(String(format: "%.2f", used / wall * 100))% of one core "
+          + "(ps time and %cpu at the start: \(before.text); at the end: \(after.text))")
+    printIdleReport(name)
+    sampleApp(name)
+    check("the idle window \(name)")
+}
+
+/// The app's processor time so far in seconds, and the line `ps -o time=,%cpu=` gave for it.
+func processorTime() -> (seconds: Double, text: String) {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/bin/ps")
+    task.arguments = ["-o", "time=,%cpu=", "-p", "\(pid)"]
+    let pipe = Pipe()
+    task.standardOutput = pipe
+    do { try task.run() } catch { return (0, "ps did not run") }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    task.waitUntilExit()
+    let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    // "0:01.23 4.5": minutes and seconds, with hours in front of them on a long run.
+    let time = text.split(separator: " ").first.map(String.init) ?? ""
+    let seconds = time.split(separator: ":").reduce(0.0) { $0 * 60 + (Double($1) ?? 0) }
+    return (seconds, text)
+}
+
+/// Moves past what the app has written so far, so the next idle report lines printed are the window's own.
+func skipAppLog() {
+    guard let shots, let data = FileManager.default.contents(atPath: "\(shots)/app.log") else { return }
+    AppLog.offset = data.count
+}
+
+/// The app's idle report lines written since the last call.
+func printIdleReport(_ name: String) {
+    guard let shots, let data = FileManager.default.contents(atPath: "\(shots)/app.log"), data.count > AppLog.offset else {
+        print("sweep: idle \(name): the app wrote no idle report lines")
+        return
+    }
+    let text = String(decoding: data.subdata(in: AppLog.offset..<data.count), as: UTF8.self)
+    AppLog.offset = data.count
+    for line in text.split(separator: "\n") where line.contains("idle report:") {
+        print("    \(line.prefix(300))")
+    }
+}
+
+/// Samples the app for five seconds with macOS's `sample`, keeps the whole sample with the sweep record, and prints
+/// every line of its call graph that holds at least one sample in fifty of its thread's, then the top of the stacks.
+func sampleApp(_ name: String) {
+    guard let shots else { return }
+    let file = "\(shots)/sample-\(name.replacingOccurrences(of: " ", with: "-")).txt"
+    for command in [["/usr/bin/sample"], ["/usr/bin/sudo", "-n", "/usr/bin/sample"]] {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: command[0])
+        task.arguments = Array(command.dropFirst()) + ["\(pid)", "5", "-file", file]
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        do { try task.run() } catch { continue }
+        task.waitUntilExit()
+        if FileManager.default.fileExists(atPath: file) { break }
+    }
+    guard let text = try? String(contentsOfFile: file, encoding: .utf8) else {
+        print("sweep: idle \(name): sample gave nothing")
+        return
+    }
+    let lines = text.components(separatedBy: "\n")
+    if let start = lines.firstIndex(where: { $0.hasPrefix("Call graph:") }) {
+        var threadTotal = 1
+        var shown = 0
+        for line in lines[(start + 1)...] {
+            if line.trimmingCharacters(in: .whitespaces).isEmpty { break }
+            let body = line.drop { " +!:|".contains($0) }
+            guard let count = Int(body.prefix { $0.isNumber }) else { continue }
+            // A thread's own line is the least indented; the lines under it share its samples.
+            if line.count - body.count <= 4 { threadTotal = max(1, count) }
+            guard count * 50 >= threadTotal, shown < 250 else { continue }
+            print("    sample: \(line.prefix(220))")
+            shown += 1
+        }
+    }
+    if let start = lines.firstIndex(where: { $0.hasPrefix("Sort by top of stack") }) {
+        for line in lines[start..<min(lines.count, start + 16)] {
+            print("    sample: \(line.prefix(220))")
+        }
+    }
+}
+
+/// Chooses "Show or Hide Airglide", the first item of Airglide's menu bar menu, with a click and the keyboard as a
+/// person would. True when the bar is hidden afterwards.
+func hideFromMenuBar() -> Bool {
+    guard let bar = axElement(axValue(application, "AXExtrasMenuBar")), let item = axChildren(bar).first,
+          let box = axFrame(item), box.width > 0 else {
+        print("sweep: idle: Airglide's menu bar item could not be found, so there is no window with the bar hidden")
+        return false
+    }
+    click(CGPoint(x: box.midX, y: box.midY))
+    usleep(700_000)
+    key(125)  // Down arrow: the menu's first item.
+    usleep(200_000)
+    key(36)
+    usleep(1_200_000)
+    let hidden = panels().isEmpty
+    print("sweep: idle: chose the first item of Airglide's menu bar menu; the bar is \(hidden ? "hidden" : "still on screen")")
+    if !hidden { key(53) }
+    return hidden
 }
