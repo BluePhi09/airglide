@@ -360,6 +360,28 @@ final class TimingsTests: XCTestCase {
         XCTAssertEqual(route(local: true, movie: true), "movie_edit")
         XCTAssertEqual(route(direct: true, native: true), "mac_command")
         XCTAssertEqual(route(direct: true), "model")
+        // A menu opened by its title comes after a focused edit and before a named click.
+        XCTAssertEqual(Timings.route(secondary: false, tool: nil, edit: false, click: true, open: false, locate: false,
+                                     calculate: false, direct: false, local: true, native: true, movie: false, menu: true),
+                       "menu")
+        XCTAssertEqual(Timings.route(secondary: false, tool: nil, edit: true, click: false, open: false, locate: false,
+                                     calculate: false, direct: false, local: true, native: true, movie: false, menu: true),
+                       "focused_edit")
+    }
+
+    func testTheRecordSaysWhichControlAClickChoseAndWhy() throws {
+        var m = marks("click the back button")
+        m.route = "named_click"
+        m.outcome = .done
+        m.control = "named click “back” chose Go back (AXButton) by identifier “BackButton”, exact match, of 1 candidate"
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(TimingRecord(m, launch: launch).line.utf8))
+                                   as? [String: Any])
+        XCTAssertEqual(object["control"] as? String, m.control)
+        XCTAssertTrue(object.keys.contains("control"))
+        // A request that clicked nothing by name says so with a null.
+        let plain = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(TimingRecord(marks("scroll down"), launch: launch).line.utf8))
+                                  as? [String: Any])
+        XCTAssertTrue(plain["control"] is NSNull)
     }
 
     // MARK: The written line
@@ -402,7 +424,7 @@ final class TimingsTests: XCTestCase {
         m.calls[0].host = "api.example.com"
         m.pause = .milliseconds(800)
         let line = TimingRecord(m, launch: launch).line
-        let expected = #"{"request":1,"launch":"launch1","time":"2027-01-15T07:59:57.700Z","source":"spoken","text":"click the blue button","route":"vision","outcome":"done","message":null,"reply_characters":12,"first_action_kind":"input","marks_ms":{"speech_start":0,"last_words":1500,"last_sound":1450,"deadline":2300,"judge_start":null,"judge_end":null,"end_of_speech":2300,"decode_start":null,"decode_end":null,"transcript":2300,"started":2302,"plan":4900,"pointer_shown":null,"review_shown":null,"review_resolved":null,"first_action":5100,"reply_shown":5600,"speech_started":null,"finished":5600},"durations_ms":{"last_words_to_end_of_speech":800,"last_words_to_deadline":800,"deadline_to_transcript":0,"judge":null,"decode":null,"end_of_speech_to_transcript":0,"last_sound_to_transcript":850,"transcript_to_started":2,"transcript_to_plan":2600,"plan_to_first_action":200,"plan_to_first_action_without_review":200,"end_of_speech_to_first_action":2800,"end_of_speech_to_first_action_without_review":2800,"last_sound_to_first_action":3650,"last_sound_to_first_action_without_review":3650,"transcript_to_first_action":2800,"reply_to_speech":null,"total":3300,"total_without_review":3300,"started_to_first_call":298,"model_wait":2300,"review_wait":0,"queue_wait":null,"key_read":0,"catalog_scan":0},"finals":[{"at_ms":1200,"text_changed":true},{"at_ms":1700,"text_changed":false}],"audio_ms":null,"catalog_scanned_while_judging":false,"reviews":0,"provider":"chat","model":"test-model","host":"api.example.com","model_calls":1,"screenshots":1,"captures":0,"ax_scans":0,"key_reads":0,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"tokens":{"usage":"reported","input":1500,"output":40,"cached_input":null,"cache_write":null,"reasoning":null,"total":null},"calls":[{"sent_ms":2600,"received_ms":4900,"duration_ms":2300,"status":200,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"instruction_characters":null,"build_ms":null,"key_read_ms":null,"capture_ms":null,"capture_width":null,"capture_height":null,"capture_jpeg_bytes":null,"scan_ms":null,"scan_controls":null,"first_byte_ms":null,"http_ms":null,"dns_ms":null,"connect_ms":null,"tls_ms":null,"reused_connection":null,"protocol":null,"usage":"reported","input_tokens":1500,"output_tokens":40,"cached_input_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null,"total_tokens":null}],"action_pace":"Standard","automatic_actions":false,"speech_engine":"apple","pause":"normal","pause_ms":800,"options":[],"app_version":"9.9.9","macos":"Version 15.0 (Build 24A335)","hardware":"Mac15,3","chip":"Apple M3"}"#
+        let expected = #"{"request":1,"launch":"launch1","time":"2027-01-15T07:59:57.700Z","source":"spoken","text":"click the blue button","route":"vision","outcome":"done","message":null,"reply_characters":12,"first_action_kind":"input","marks_ms":{"speech_start":0,"last_words":1500,"last_sound":1450,"deadline":2300,"judge_start":null,"judge_end":null,"end_of_speech":2300,"decode_start":null,"decode_end":null,"transcript":2300,"started":2302,"plan":4900,"pointer_shown":null,"review_shown":null,"review_resolved":null,"first_action":5100,"reply_shown":5600,"speech_started":null,"finished":5600},"durations_ms":{"last_words_to_end_of_speech":800,"last_words_to_deadline":800,"deadline_to_transcript":0,"judge":null,"decode":null,"end_of_speech_to_transcript":0,"last_sound_to_transcript":850,"transcript_to_started":2,"transcript_to_plan":2600,"plan_to_first_action":200,"plan_to_first_action_without_review":200,"end_of_speech_to_first_action":2800,"end_of_speech_to_first_action_without_review":2800,"last_sound_to_first_action":3650,"last_sound_to_first_action_without_review":3650,"transcript_to_first_action":2800,"reply_to_speech":null,"total":3300,"total_without_review":3300,"started_to_first_call":298,"model_wait":2300,"review_wait":0,"queue_wait":null,"key_read":0,"catalog_scan":0},"finals":[{"at_ms":1200,"text_changed":true},{"at_ms":1700,"text_changed":false}],"audio_ms":null,"catalog_scanned_while_judging":false,"reviews":0,"provider":"chat","model":"test-model","host":"api.example.com","model_calls":1,"screenshots":1,"captures":0,"ax_scans":0,"key_reads":0,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"tokens":{"usage":"reported","input":1500,"output":40,"cached_input":null,"cache_write":null,"reasoning":null,"total":null},"calls":[{"sent_ms":2600,"received_ms":4900,"duration_ms":2300,"status":200,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"instruction_characters":null,"build_ms":null,"key_read_ms":null,"capture_ms":null,"capture_width":null,"capture_height":null,"capture_jpeg_bytes":null,"scan_ms":null,"scan_controls":null,"first_byte_ms":null,"http_ms":null,"dns_ms":null,"connect_ms":null,"tls_ms":null,"reused_connection":null,"protocol":null,"usage":"reported","input_tokens":1500,"output_tokens":40,"cached_input_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null,"total_tokens":null}],"action_pace":"Standard","automatic_actions":false,"speech_engine":"apple","pause":"normal","pause_ms":800,"options":[],"app_version":"9.9.9","macos":"Version 15.0 (Build 24A335)","hardware":"Mac15,3","chip":"Apple M3","control":null}"#
         XCTAssertEqual(line, expected)
         XCTAssertNotNil(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
     }

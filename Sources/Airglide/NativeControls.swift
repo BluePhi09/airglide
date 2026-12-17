@@ -66,6 +66,10 @@ struct NativeControl: @unchecked Sendable {
     let containerID: String?
     let containerRole: String?
     let orderIndex: Int?
+    /// The words Accessibility gives for the control, as a click on a named control compares them.
+    let labels: ControlLabels
+    /// How the words of a click on a named control fit it, for a control that click found.
+    let match: LabelMatch?
     private let window: AXUIElement
     private let display: CGRect
     private let calculator: Bool
@@ -76,6 +80,8 @@ struct NativeControl: @unchecked Sendable {
         let windowFrame: CGRect
         let windowTitle: String?
         let outerPageFrame: CGRect?
+        /// A click on a name could not read the whole window within the scan's limits, so no control can be told apart.
+        var cut = false
     }
 
     private struct QueueEntry {
@@ -86,6 +92,9 @@ struct NativeControl: @unchecked Sendable {
         let orderIndex: Int?
         let nestedRegionID: String?
     }
+
+    /// A text field, text area or combo box: a click puts the cursor in it, and what it holds is never read.
+    var isField: Bool { NamedControlMatch.fieldRoles.contains(role) }
 
     // Calculator uses English digit identifiers even when its visible label is numeric.
     static func digit(_ label: String) -> String? {
@@ -141,9 +150,18 @@ struct NativeControl: @unchecked Sendable {
             return [liveControls[chosen.id - 1]]
         }
 
-        if label != nil {
-            let liveOuter = outcome.controls.filter { $0.surface == .liveOuter }
-            return liveOuter
+        if let label {
+            // Every control the words fit is ranked; one is returned only when it is clearly the best, and the ones
+            // tied for best otherwise, so the click can name them instead of guessing.
+            let live = outcome.controls.filter { $0.surface == .liveOuter }
+            let choice = NamedControlMatch.decide(live.map(\.match))
+            let summary = outcome.cut
+                ? "named click “\(label.prefix(40))” chose none: the window holds more than one scan reads (320 elements in 700 ms)"
+                : NamedControlMatch.summary(label, choice: choice, names: live.map(\.name), roles: live.map(\.role))
+            RequestReport.line(summary)
+            Timings.controlChosen(summary)
+            if let chosen = choice.chosen { return [live[chosen]] }
+            return choice.tied.map { live[$0] }
         }
 
         return outcome.controls.filter { $0.surface == .liveOuter }
@@ -328,7 +346,7 @@ struct NativeControl: @unchecked Sendable {
                 return .windowResized
             }
         }
-        guard let currentRole = Self.visibleRole(element), currentRole == role,
+        guard let currentRole = Self.visibility(element)?.role, currentRole == role,
               let current = Self.control(
                   element,
                   role: currentRole,
@@ -341,7 +359,8 @@ struct NativeControl: @unchecked Sendable {
                   containerID: containerID,
                   containerRole: containerRole,
                   orderIndex: orderIndex,
-                  nestedRegionID: nil
+                  nestedRegionID: nil,
+                  wide: match != nil
               ),
               current.name == name else {
             return .controlChanged
@@ -382,11 +401,36 @@ struct NativeControl: @unchecked Sendable {
               Self.isFront(pid), !Task.isCancelled else {
             throw UserIssue("The control or focused window changed. Please try again.")
         }
+        if isField {
+            // The cursor goes into the field. Nothing is pressed there, and nothing it holds is read.
+            Timings.acted(.input)
+            guard AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
+                throw UserIssue("Couldn’t put the cursor in \(name).")
+            }
+            return
+        }
         let axAction = preferredAction.isNativeScoped ? preferredAction.rawValue : kAXPressAction
         Timings.acted(.input)
         guard AXUIElementPerformAction(element, axAction as CFString) == .success else {
             throw UserIssue("Couldn’t confirm the control was pressed. Check the app before retrying.")
         }
+    }
+
+    /// Whether the control has the keyboard now: its own focused flag, or the app's focused element is it or sits just
+    /// inside it. Nothing it holds is read.
+    @MainActor
+    func hasKeyboard(pid: pid_t) -> Bool {
+        if Self.attributes(element, [kAXFocusedAttribute])?[0] as? Bool == true { return true }
+        guard var node = Self.attributes(AXUIElementCreateApplication(pid), [kAXFocusedUIElementAttribute])
+            .flatMap({ Self.asElement($0[0]) }) else { return false }
+        for _ in 0..<3 {
+            if CFEqual(node, element) { return true }
+            guard let parent = Self.attributes(node, [kAXParentAttribute]).flatMap({ Self.asElement($0[0]) }) else {
+                return false
+            }
+            node = parent
+        }
+        return false
     }
 
     private static func discoverFull(
@@ -425,7 +469,52 @@ struct NativeControl: @unchecked Sendable {
             let entry = queue[index]
             index += 1
             let node = entry.element
-            guard belongs(node, to: pid), let role = visibleRole(node) else { continue }
+            guard belongs(node, to: pid), let seen = visibility(node) else { continue }
+            if seen.field {
+                // A click on a name can mean a text field. It is kept by its labels and place; what it holds is never read.
+                if label != nil, let field = control(
+                    node,
+                    role: seen.role,
+                    window: window,
+                    windowFrame: windowFrame,
+                    displayID: displayID,
+                    display: display,
+                    calculator: calculator,
+                    ancestorRoles: entry.ancestorRoles,
+                    containerID: entry.containerID,
+                    containerRole: entry.containerRole,
+                    orderIndex: entry.orderIndex,
+                    nestedRegionID: entry.nestedRegionID,
+                    label: label
+                ) {
+                    results.append(field)
+                }
+                // A field's own buttons can be what a click names, as Safari's reload button sits inside its address
+                // field. A text area's children are its text, so they are left alone; nothing's value is read either way.
+                let limit = min(64, 320 - queue.count)
+                guard label != nil, seen.role != kAXTextAreaRole, limit > 0, ContinuousClock.now < deadline else { continue }
+                var children: CFArray?
+                guard AXUIElementCopyAttributeValues(node, kAXChildrenAttribute as CFString, 0, limit, &children) == .success,
+                      let values = children as? [AnyObject] else { continue }
+                if values.count == limit {
+                    var total = 0
+                    guard AXUIElementGetAttributeValueCount(node, kAXChildrenAttribute as CFString, &total) == .success,
+                          total <= limit else {
+                        var unread = DiscoveryResult(controls: [], nestedRegions: nestedRegions, windowFrame: windowFrame,
+                                                     windowTitle: windowTitle, outerPageFrame: outerPageFrame)
+                        unread.cut = true
+                        return unread
+                    }
+                }
+                let ancestors = entry.ancestorRoles.count < 10 ? entry.ancestorRoles + [seen.role] : entry.ancestorRoles
+                for child in values.compactMap(asElement) {
+                    queue.append(QueueEntry(element: child, ancestorRoles: ancestors, containerID: entry.containerID,
+                                            containerRole: entry.containerRole, orderIndex: entry.orderIndex,
+                                            nestedRegionID: entry.nestedRegionID))
+                }
+                continue
+            }
+            let role = seen.role
 
             let meta = attributes(node, [kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
                                          kAXPositionAttribute, kAXSizeAttribute])
@@ -479,19 +568,8 @@ struct NativeControl: @unchecked Sendable {
                 nestedRegionID: activeNestedRegionID,
                 label: label
             ) {
+                // A click on a name reads on past a second fit: the best fit can come later in the window.
                 results.append(match)
-                if label != nil {
-                    let liveCount = results.filter { $0.surface == .liveOuter }.count
-                    if liveCount > 1 {
-                        return DiscoveryResult(
-                            controls: results,
-                            nestedRegions: nestedRegions,
-                            windowFrame: windowFrame,
-                            windowTitle: windowTitle,
-                            outerPageFrame: outerPageFrame
-                        )
-                    }
-                }
             }
 
             let limit = min(64, 320 - queue.count)
@@ -511,13 +589,15 @@ struct NativeControl: @unchecked Sendable {
                             var total = 0
                             guard AXUIElementGetAttributeValueCount(node, key as CFString, &total) == .success,
                                   total <= limit else {
-                                return DiscoveryResult(
+                                var unread = DiscoveryResult(
                                     controls: [],
                                     nestedRegions: nestedRegions,
                                     windowFrame: windowFrame,
                                     windowTitle: windowTitle,
                                     outerPageFrame: outerPageFrame
                                 )
+                                unread.cut = true
+                                return unread
                             }
                         }
                         let elements = values.prefix(limit).compactMap(asElement)
@@ -540,7 +620,9 @@ struct NativeControl: @unchecked Sendable {
             }
         }
         if label != nil && (index < queue.count || queue.count >= 320) {
-            return DiscoveryResult(controls: [], nestedRegions: nestedRegions, windowFrame: windowFrame, windowTitle: windowTitle, outerPageFrame: outerPageFrame)
+            var unread = DiscoveryResult(controls: [], nestedRegions: nestedRegions, windowFrame: windowFrame, windowTitle: windowTitle, outerPageFrame: outerPageFrame)
+            unread.cut = true
+            return unread
         }
         guard !Task.isCancelled, let current = focusedWindow(pid), CFEqual(current, window) else {
             return DiscoveryResult(controls: [], nestedRegions: nestedRegions, windowFrame: windowFrame, windowTitle: windowTitle, outerPageFrame: outerPageFrame)
@@ -566,11 +648,17 @@ struct NativeControl: @unchecked Sendable {
 
     // Never request field contents, selected text, or the value of a control.
     private static func visibleRole(_ node: AXUIElement) -> String? {
+        guard let seen = visibility(node), !seen.field else { return nil }
+        return seen.role
+    }
+
+    /// The role of an element that is not hidden and not a secure field, and whether it is a text field, text area or
+    /// combo box, whose contents are never read.
+    private static func visibility(_ node: AXUIElement) -> (role: String, field: Bool)? {
         guard let info = attributes(node, [kAXRoleAttribute, kAXSubroleAttribute, "AXHidden", "AXVisible"]),
               let role = info[0] as? String, info[1] as? String != kAXSecureTextFieldSubrole,
-              info[2] as? Bool != true, info[3] as? Bool != false,
-              ![kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) else { return nil }
-        return role
+              info[2] as? Bool != true, info[3] as? Bool != false else { return nil }
+        return (role, [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role))
     }
 
     private static let roles: Set<String> = [
@@ -604,29 +692,52 @@ struct NativeControl: @unchecked Sendable {
         containerRole: String?,
         orderIndex: Int?,
         nestedRegionID: String?,
-        label: String? = nil
+        label: String? = nil,
+        wide: Bool = false
     ) -> NativeControl? {
-        guard roles.contains(role), !Task.isCancelled,
+        // A click on a name, and the recheck of what it found, also take text fields and controls known only by their
+        // other words. The extra labels come in the same request as the rest, so they cost no further read.
+        let named = wide || label != nil
+        let field = NamedControlMatch.fieldRoles.contains(role)
+        guard roles.contains(role) || (named && field), !Task.isCancelled,
               let info = attributes(node, [kAXEnabledAttribute, kAXWindowAttribute,
                                            kAXPositionAttribute, kAXSizeAttribute,
                                            kAXTitleAttribute, kAXDescriptionAttribute,
                                            "AXAttributedDescription", kAXIdentifierAttribute,
-                                           kAXSubroleAttribute]),
+                                           kAXSubroleAttribute, kAXHelpAttribute, "AXPlaceholderValue",
+                                           kAXRoleDescriptionAttribute]),
               info[0] as? Bool == true, let owner = asElement(info[1]), CFEqual(owner, window),
               let frame = bounds(position: info[2], size: info[3]), !frame.isEmpty,
-              display.contains(CGPoint(x: frame.midX, y: frame.midY)),
-              let name = controlName(title: info[4] as? String, description: info[5] as? String,
+              display.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+        let calculatorButton = calculator && role == kAXButtonRole
+        let labels = ControlLabels(title: info[4] as? String,
+                                   description: (info[5] as? String) ?? (info[6] as? NSAttributedString)?.string,
+                                   help: info[9] as? String, placeholder: info[10] as? String,
+                                   identifier: info[7] as? String, roleDescription: info[11] as? String,
+                                   role: role, subrole: info[8] as? String, calculatorButton: calculatorButton)
+        guard let name = controlName(title: info[4] as? String, description: info[5] as? String,
                                      attributed: info[6] as? NSAttributedString,
-                                     calculatorID: calculator && role == kAXButtonRole ? info[7] as? String : nil),
+                                     calculatorID: calculatorButton ? info[7] as? String : nil)
+                ?? (named ? NamedControlMatch.displayName(labels) : nil),
               name.utf8.count <= 256 else { return nil }
-        if let label, label.caseInsensitiveCompare(name) != .orderedSame {
-            guard calculator, role == kAXButtonRole, let number = digit(label), number == digit(name) else { return nil }
+        var match: LabelMatch?
+        if let label {
+            // A control the words fit only in part is never pressed, so it costs no further read.
+            guard let found = NamedControlMatch.match(label, labels), found.kind != .contains else { return nil }
+            match = found
         }
-        var actions: CFArray?
-        guard AXUIElementCopyActionNames(node, &actions) == .success,
-              let actionList = actions as? [String],
-              let chosenAction = preferredScopedAction(from: actionList),
-              hitMatches(node, frame: frame) else { return nil }
+        let chosenAction: ScopedActionKind
+        if field {
+            // A text field takes the cursor and is never pressed: a confirm there would send what it holds.
+            chosenAction = .coordinateClick
+        } else {
+            var actions: CFArray?
+            guard AXUIElementCopyActionNames(node, &actions) == .success,
+                  let actionList = actions as? [String],
+                  let preferred = preferredScopedAction(from: actionList) else { return nil }
+            chosenAction = preferred
+        }
+        guard hitMatches(node, frame: frame) else { return nil }
         let surface: ControlSurface = nestedRegionID.map { .nestedCopy(regionID: $0) } ?? .liveOuter
         return NativeControl(
             element: node,
@@ -643,6 +754,8 @@ struct NativeControl: @unchecked Sendable {
             containerID: containerID,
             containerRole: containerRole,
             orderIndex: orderIndex,
+            labels: labels,
+            match: match,
             window: window,
             display: display,
             calculator: calculator

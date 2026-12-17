@@ -100,6 +100,8 @@ final class Session: ObservableObject {
     var appLaunch: (@MainActor (AppTarget) async throws -> Void)?
     /// Stands for the check that an app is in front with a window on this display, for tests with `appLaunch`.
     var appInFront: (@MainActor (AppTarget) -> Bool)?
+    /// The titles on the menu bar of the app with this process. The app reads them over Accessibility; tests give them.
+    var menuTitles: (pid_t) -> [String] = { MenuBar.titles(pid: $0) }
     private var closeTimes: [UUID: ContinuousClock.Instant] = [:]
     private var closeTasks: [UUID: Task<Void, Never>] = [:]
     /// The assistant that shows the task list, updated in place for each new list.
@@ -548,6 +550,8 @@ final class Session: ObservableObject {
         if HearingCheck.matches(prompt, parallel: request.parallel) { return true }
         if Reply.parseFollowUp(prompt) != nil { return true }
         if NamedClick(prompt) != nil || TargetQuery(prompt)?.intent == .locate || FocusedEdit(prompt) != nil { return true }
+        // String matching only: "open the History menu" counts as said in full, and the title is checked when it runs.
+        if MenuRequest.spokenTitle(prompt)?.named == true { return true }
         // String matching only: "quit Safari" counts as said in full, and the app name is checked when it runs.
         if ShortcutRequest(prompt, isApp: { _ in true }) != nil || CalculatorKeys.request(prompt) != nil { return true }
         if MacCommand.direct(prompt) != nil || MovieEdit.parse(prompt, last: .zoom) != nil { return true }
@@ -849,13 +853,15 @@ final class Session: ObservableObject {
         let local = settings.provider == .tools || settings.provider == .demo
         let nativeActions = local || (settings.usesScreen && settings.allowActions)
         let edit = placement.secondary ? nil : FocusedEdit(prompt)
+        // "Open the History menu" or "open View" opens a menu of the front app by its title, with no model.
+        let menu = placement.secondary || edit != nil ? nil : menuRequest(prompt)
         // A named local press can use Accessibility alone. A guide-only
         // profile must still review the exact control before any input.
-        let click = placement.secondary ? nil : NamedClick(prompt)
-        let controlQuery = placement.secondary ? nil : TargetQuery(prompt)
+        let click = placement.secondary || menu != nil ? nil : NamedClick(prompt)
+        let controlQuery = placement.secondary || menu != nil ? nil : TargetQuery(prompt)
         let locate = controlQuery?.intent == .locate && AXIsProcessTrusted()
         let conversation = request.parallel ? standby : (owner ?? standby)
-        var tool = placement.secondary || click != nil || edit != nil || hearingCheck ? nil
+        var tool = placement.secondary || click != nil || edit != nil || menu != nil || hearingCheck ? nil
             : ConversationTool(prompt, current: conversation, spoken: spoken)
         if let history { tool = .history(history) }
         if case .editing = tool, conversation.editor.activeDomain == nil,
@@ -865,12 +871,12 @@ final class Session: ObservableObject {
         // "Close this tab", "copy that" or "scroll down" is one shortcut in the front app, decided here with no model.
         // An open movie keeps its own edits, such as "undo" and "zoom in".
         let movieOpen = conversation.editor.studio.isOpen || CommandLine.value("--movie") != nil
-        let shortcut = placement.secondary || tool != nil || direct != nil || click != nil || edit != nil || hearingCheck
-            || (movieOpen && MovieEdit.parse(prompt, last: .zoom) != nil)
+        let shortcut = placement.secondary || tool != nil || direct != nil || click != nil || edit != nil || menu != nil
+            || hearingCheck || (movieOpen && MovieEdit.parse(prompt, last: .zoom) != nil)
             ? nil : ShortcutRequest(prompt, isApp: { AppTarget.isKnownOrRunning($0) })
         // "Press 7, 8, 9" presses Calculator's keys when Calculator is in front, as after "open Calculator and".
         let calculatorKeys = placement.secondary || tool != nil || direct != nil || click != nil || edit != nil
-            || shortcut != nil || hearingCheck ? nil : CalculatorKeys.request(prompt)
+            || menu != nil || shortcut != nil || hearingCheck ? nil : CalculatorKeys.request(prompt)
         // "Add 2 and 2" goes into Calculator when it is in front, as after "open Calculator and", and is answered in words
         // anywhere else.
         let calculatorSum = placement.secondary || tool != nil || direct?.action != .answer ? nil : SpokenSum.command(prompt)
@@ -879,8 +885,8 @@ final class Session: ObservableObject {
         // "Open Calculator and add 2 and 2" opens the app the same way and runs the rest after it.
         let opening: (target: AppTarget, open: String?, rest: String?)?
         do {
-            if !placement.secondary && tool == nil && direct == nil && click == nil && edit == nil && shortcut == nil
-                && calculatorKeys == nil {
+            if !placement.secondary && tool == nil && direct == nil && click == nil && edit == nil && menu == nil
+                && shortcut == nil && calculatorKeys == nil {
                 // After an app opens, "open a new tab" asks for something in it, not for an app called "new tab".
                 if let app = afterOpen ? AppTarget.resolve(prompt) : try AppTarget.resolveOrFail(prompt) {
                     opening = (app, nil, nil)
@@ -902,7 +908,7 @@ final class Session: ObservableObject {
             (CommandLine.value("--movie") != nil ||
              (MovieEdit.parse(prompt, last: .zoom) != nil && !conversation.editor.exportsWithoutMovie(prompt)))
         guard settings.provider != .demo || hearingCheck || placement.secondary || movieMode || tool != nil ||
-                locate || direct != nil || target != nil || click != nil || edit != nil || shortcut != nil
+                locate || direct != nil || target != nil || click != nil || edit != nil || menu != nil || shortcut != nil
                 || calculatorKeys != nil else {
             status = "Choose a model in Settings to continue."
             early("needs a model")
@@ -1006,7 +1012,8 @@ final class Session: ObservableObject {
 
         let timing = Timings.start(input, spoken: spoken, rule: sourceRule != nil, queued: fromQueue, route: Timings.route(
             secondary: placement.secondary, tool: tool, edit: edit != nil, click: click != nil, open: target != nil, locate: locate,
-            calculate: direct?.action == .calculate, direct: direct != nil, local: local, native: nativeActions, movie: movieMode))
+            calculate: direct?.action == .calculate, direct: direct != nil, local: local, native: nativeActions, movie: movieMode,
+            menu: menu != nil))
         let followUpAt = opening?.rest.map { rest -> Date in
             var request = QueuedRequest(input: rest, spoken: spoken, sourceRule: sourceRule)
             request.afterOpen = true
@@ -1065,6 +1072,8 @@ final class Session: ObservableObject {
                     }
                 } else if let edit {
                     step = try await insertText(edit, worker: worker, display: display)
+                } else if let menu {
+                    step = try await openMenu(menu, worker: worker, display: display, review: !nativeActions)
                 } else if let click {
                     step = try await clickControl(click, worker: worker, display: display, review: !nativeActions)
                 } else if let shortcut {
@@ -1579,6 +1588,10 @@ final class Session: ObservableObject {
         let matches = await NativeControl.scan(pid: state.front, display: display.bounds, label: request.label)
         try Task.checkCancellation()
         guard matches.count == 1, let control = matches.first else {
+            // Two controls that fit the words equally well are named back, and neither is pressed.
+            if matches.count > 1 {
+                throw UserIssue(NamedControlMatch.question(request.label, names: matches.map(\.name), app: state.frontName))
+            }
             throw UserIssue("Couldn’t identify one visible “\(request.label)” control in \(state.frontName).")
         }
         let click = control.click(in: display.bounds)
@@ -1589,11 +1602,27 @@ final class Session: ObservableObject {
             worker.fly(click, in: display.bounds.size)
             try await confirm(click, worker: worker, control: control, required: review)
             try await ActionPace.current.beforeInput()
+            // The cursor goes to the app's window, not to the bar a typed request was written in.
+            if control.isField { releaseBar() }
             guard CGDisplayBounds(display.id) == display.bounds, state.matches(Workspace(display), step: click, display: display) else {
                 throw UserIssue("The target window changed. Try again.")
             }
-            let before = ControlObservation(control, workspace: state)
             defer { inputLane.didChangeDesktop() }
+            if control.isField {
+                // A field is checked by whether it has the keyboard; what it holds is never read.
+                try control.press(pid: state.front)
+                worker.expireCursor(after: 1.2)
+                worker.progress = "Checking \(control.name)"
+                for _ in 0..<6 {
+                    if control.hasKeyboard(pid: state.front) {
+                        return Action(action: .done, message: "Put the cursor in \(control.name) in \(state.frontName)")
+                    }
+                    try await Task.sleep(for: .milliseconds(110))
+                }
+                return Action(action: .done,
+                              message: "Asked \(state.frontName) to put the cursor in \(control.name). Couldn’t tell whether it did.")
+            }
+            let before = ControlObservation(control, workspace: state)
             try control.press(pid: state.front)
             worker.expireCursor(after: 1.2)
             worker.progress = "Checking \(control.name)"
@@ -1605,6 +1634,56 @@ final class Session: ObservableObject {
                 }
             }
             return Action(action: .done, message: "Pressed \(control.name) once. Check \(state.frontName) for the result.")
+        }
+    }
+
+    /// The menu "open the History menu" or "open View" asks for, when the front app's menu bar has that title. Words
+    /// that name an app without the word "menu" open the app, and words that name no menu of the front app go on to the
+    /// other commands and the model as before.
+    private func menuRequest(_ prompt: String) -> MenuRequest? {
+        guard let spoken = MenuRequest.spokenTitle(prompt) else { return nil }
+        // "Open a new tab" is a shortcut and "open Notes" an app, so neither reads the menu bar.
+        if !spoken.named, ShortcutRequest(prompt) != nil || AppTarget.resolve(prompt) != nil { return nil }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+        return MenuRequest(prompt, titles: menuTitles(front))
+    }
+
+    /// Opens a menu of the front app by its title, after the same review as other actions. Opening a menu changes
+    /// nothing in the app, and only the menu bar's titles are read: nothing inside the menu is read or chosen.
+    private func openMenu(_ request: MenuRequest, worker: Worker, display: Desktop, review: Bool) async throws -> Action {
+        if let done = standIn?(.menu(request)) { return done }
+        guard AXIsProcessTrusted() else { throw UserIssue("Enable Accessibility in Airglide → Permissions.") }
+        let state = Workspace(display)
+        guard state.front > 0, state.front != getpid() else { throw UserIssue(ShortcutRequest.needsFrontApp) }
+        worker.progress = "Opening the \(request.title) menu"
+        guard let item = MenuBar.items(pid: state.front).first(where: { $0.title == request.title }) else {
+            throw UserIssue("Couldn’t find a “\(request.title)” menu in \(state.frontName).")
+        }
+        return try await inputLane.run(workerID: worker.id) {
+            guard !takeover.explicitHumanControl else { throw UserIssue("You have control.") }
+            try await confirm(Action(action: .done, message: "Open the \(item.title) menu in \(state.frontName)"),
+                              worker: worker, required: review)
+            try await ActionPace.current.beforeInput()
+            releaseBar()
+            let current = Workspace(display)
+            guard CGDisplayBounds(display.id) == display.bounds, current.front == state.front,
+                  current.frontBundle == state.frontBundle else {
+                throw UserIssue("The target window changed. Try again.")
+            }
+            defer { inputLane.didChangeDesktop() }
+            Timings.acted(.input)
+            switch await MenuBar.open(item, pid: state.front) {
+            case .opened:
+                RequestReport.line("menu “\(item.title)” opened in \(state.frontName)")
+                return Action(action: .done, message: "Opened the \(item.title) menu in \(state.frontName)")
+            case .unseen:
+                RequestReport.line("menu “\(item.title)” pressed in \(state.frontName), not seen open")
+                return Action(action: .done,
+                              message: "Asked \(state.frontName) to open its \(item.title) menu. Couldn’t tell whether it opened.")
+            case .failed:
+                RequestReport.line("menu “\(item.title)” press refused by \(state.frontName)")
+                throw UserIssue("Couldn’t open the \(item.title) menu in \(state.frontName).")
+            }
         }
     }
 
@@ -2299,6 +2378,8 @@ enum PlannedStep {
     case tool(ConversationTool)
     case type(FocusedEdit)
     case click(NamedClick)
+    /// A menu of the front app, opened by its title.
+    case menu(MenuRequest)
     case open(AppTarget)
     case locate(String)
     case command(MacCommand)

@@ -96,6 +96,11 @@ enum Timings {
         live?.scanned(controls, duration: ContinuousClock.now - start)
     }
 
+    /// The control a click on a name chose and why, or the candidates when it chose none.
+    static func controlChosen(_ summary: String) {
+        live?.control(summary)
+    }
+
     /// A model call of the current request, leaving now.
     static func modelCall(_ request: URLRequest, provider: Provider, model: String) -> ModelCallTiming? {
         live?.call(request.httpBody ?? Data(), provider: provider, model: model, host: request.url?.host)
@@ -191,10 +196,11 @@ enum Timings {
     /// The path a request takes, from the facts runRequest uses, in the order it uses them.
     /// "model" becomes "vision" or "text_answer" once the record knows whether a screenshot was sent.
     static func route(secondary: Bool, tool: Any?, edit: Bool, click: Bool, open: Bool, locate: Bool,
-                      calculate: Bool, direct: Bool, local: Bool, native: Bool, movie: Bool) -> String {
+                      calculate: Bool, direct: Bool, local: Bool, native: Bool, movie: Bool, menu: Bool = false) -> String {
         if secondary { return "other_screen" }
         if let tool { return "tool:" + String(String(describing: tool).prefix { $0.isLetter || $0.isNumber }) }
         if edit { return "focused_edit" }
+        if menu { return "menu" }
         if click { return "named_click" }
         if open { return "open_app" }
         if locate { return "locate_control" }
@@ -409,6 +415,8 @@ struct TimingMarks: Sendable {
     /// Reads of the installed apps list while the request was routed or ran.
     var catalogScan: Duration = .zero
     var calls: [ModelCallMarks] = []
+    /// The control a click on a name chose and why, or the candidates when it chose none.
+    var control: String?
 }
 
 /// The launch the records come from.
@@ -737,6 +745,10 @@ final class RequestTiming: @unchecked Sendable {
 
     func catalogScanned(_ duration: Duration) {
         locked { marks.catalogScan += duration }
+    }
+
+    func control(_ summary: String) {
+        locked { marks.control = summary }
     }
 
     func pointerShown(at now: ContinuousClock.Instant = .now) {
@@ -1213,6 +1225,8 @@ struct TimingRecord {
     /// For spoken requests, "command" when the shorter command pause applied and "normal" otherwise, and its length.
     var pause: String?
     var pauseMs: Int?
+    /// The control a click on a name chose and why, or the candidates when it chose none.
+    var control: String?
 
     init(_ m: TimingMarks, launch: TimingLaunch) {
         typealias Instant = ContinuousClock.Instant
@@ -1252,6 +1266,7 @@ struct TimingRecord {
         request = m.request
         self.launch = launch
         pause = m.pause.map { _ in m.commandPause ? "command" : "normal" }
+        control = m.control
         pauseMs = m.pause.map { Self.milliseconds($0) }
         time = m.wallClock.addingTimeInterval(-Double(Self.milliseconds(from: origin, to: m.transcript)) / 1000)
         source = m.source.rawValue
@@ -1417,7 +1432,8 @@ struct TimingRecord {
             ("app_version", .text(launch.appVersion)),
             ("macos", .string(launch.macOS)),
             ("hardware", .text(launch.hardware)),
-            ("chip", .text(launch.chip))
+            ("chip", .text(launch.chip)),
+            ("control", .text(control))
         ])
     }
 
