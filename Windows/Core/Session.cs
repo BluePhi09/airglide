@@ -981,6 +981,8 @@ sealed class Session
         }
         var config = Settings;
         var direct = preview ? null : Tools.Direct(prompt);
+        // Words that name saved files show them, unless an installed app has exactly that name: "open Notes" opens an app called Notes.
+        if (direct is { Action: "reveal" } && NamesInstalledApp(prompt)) direct = null;
         bool local = config == null || config.Kind == Profile.Tools;
         bool nativeActions = local || config!.UsesScreen && config.AllowActions;
         var edit = secondary || preview ? null : FocusedEdit.Parse(prompt);
@@ -993,7 +995,7 @@ sealed class Session
         var literal = secondary || preview ? null : NamedClick.Literal(click == null ? prompt : placement.Prompt) is { } words &&
             words != click ? words : null;
         var controlQuery = secondary || preview ? null : TargetQuery.Parse(prompt);
-        bool locate = controlQuery?.Intent == TargetQuery.IntentKind.Locate && Desktop.CanControl;
+        bool locate = controlQuery?.Intent == TargetQuery.IntentKind.Locate && Desktop.CanControl && direct is not { Action: "reveal" };
         var conversation = request.Parallel ? Standby : owner ?? Standby;
         var tool = secondary || preview || click != null || edit != null || hearingCheck ? null
             : ConversationTool.From(prompt, conversation, spoken);
@@ -1655,6 +1657,19 @@ sealed class Session
             }
             finally { inputLane.DidChangeDesktop(); }
         }, token);
+
+    // True when the words name an installed or running app exactly, by its name, identity or a name it is known by.
+    bool NamesInstalledApp(string prompt)
+    {
+        try
+        {
+            var catalog = Apps?.Invoke() ?? AppCatalog.Live;
+            return catalog.Resolve(prompt) is AppResolution.Resolved { MatchKind: not AppMatchKind.TokenPrefix } resolved &&
+                catalog.Entries.Any(entry => (entry.IsInstalled || entry.IsRunning) &&
+                    string.Equals(entry.Bundle, resolved.App.Bundle, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception) { return false; }
+    }
 
     /// How long a request to open an app waits for it to show in front before it answers.
     public TimeSpan OpenLimit { get; set; } = TimeSpan.FromSeconds(6);

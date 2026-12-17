@@ -140,5 +140,44 @@ static class FileRevealChecks
             try { Directory.Delete(scratch, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
+    /// "Show me the draft." by speech says there is no draft yet, and once a draft is saved it selects that draft in File Explorer.
+    [Check]
+    static async Task ShowMeTheDraftSelectsTheDraftJustSaved()
+    {
+        string scratch = Path.Combine(Path.GetTempPath(), "airglide-draft-" + Guid.NewGuid().ToString("N"));
+        string? before = Tools.OutputFolder;
+        Tools.OutputFolder = scratch;
+        var bar = new Bar(new());
+        try
+        {
+            var session = bar.Session;
+            bar.Display.Screen = Forms.Screen.PrimaryScreen!.Bounds;
+            async Task<string> Say(string words)
+            {
+                session.Submit(words, true);
+                await Checks.Until(() => session.Pending != null || !session.Running, 15000);
+                return session.Current.Error ?? session.Reply?.Text ?? session.Status;
+            }
+            string none = await Say("Show me the draft.");
+            Checks.Check(none == "No email drafts yet. After a chart, say “draft the chart for” and an email address.",
+                $"“Show me the draft.” before any draft says there is none yet ({none})");
+            var tools = new Tools();
+            var chart = tools.Chart(Bars);
+            tools.KeepChart(Bars, chart, ChartArtRenderer.RenderPNG(new ChartArt(chart)).Data);
+            var draft = tools.DraftChart("reviewer@example.test");
+            string shown = await Say("Show me the draft.");
+            var (selected, _) = await Showing(draft.DraftURL);
+            Checks.Check(shown == "Here are your email drafts" && selected.Contains(draft.DraftURL, StringComparer.OrdinalIgnoreCase),
+                $"“Show me the draft.” selects the draft just saved in File Explorer ({shown} · {string.Join(", ", selected.Select(Path.GetFileName))})");
+        }
+        finally
+        {
+            Tools.OutputFolder = before;
+            bar.Dispose();
+            CloseUnder(scratch);
+            await Task.Delay(300);
+            try { Directory.Delete(scratch, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
 }
 #endif

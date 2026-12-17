@@ -49,6 +49,13 @@ partial class Tools
         ProductivityTools.DefaultFolder
     };
 
+    /// The file a reveal step shows, the newest of the kind it names, and what to say; or no file and why.
+    public static (string? File, string Message) Reveal(Step step, IEnumerable<string>? folders = null)
+    {
+        var kind = SavedFiles.Kind(step.Text);
+        return kind.Newest(folders ?? SavedFolders()) is { } file ? (file, kind.Shown) : (null, kind.None);
+    }
+
     /// Where charts, notes, captures and drawings are saved.
     public static string AirglideOutputFolder()
     {

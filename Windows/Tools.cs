@@ -75,10 +75,10 @@ partial class Tools
                     break;
                 case "reveal":
                     // The newest file of the kind asked for, selected in File Explorer.
-                    var saved = SavedFiles.Kind(step.Text);
-                    FileReveal.Select(saved.Newest(SavedFolders()) ?? throw new UserIssue(saved.None));
+                    var (newest, reply) = Reveal(step);
+                    FileReveal.Select(newest ?? throw new UserIssue(reply));
                     if (await FileReveal.Shown(token) is var explorer and not 0) desktop.MarkWindow(explorer);
-                    message = saved.Shown;
+                    message = reply;
                     break;
                 case "calculate":
                     var (expression, result) = KeepCalculation(step);

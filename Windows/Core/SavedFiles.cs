@@ -44,29 +44,34 @@ sealed record SavedFiles(string Name, string Shown, string None, Func<string, bo
 
     public override string ToString() => Name;
 
-    // The words after "show my" or "show the" for each kind, as people say them and Whisper writes them.
-    static readonly Dictionary<string, SavedFiles> words = new()
+    // The words for each kind, as people say them and Whisper writes them, singular or plural.
+    static readonly Dictionary<string, SavedFiles> words = new[]
     {
-        ["files"] = Files, ["charts"] = Charts, ["graphs"] = Charts, ["notes"] = Notes, ["documents"] = Notes,
-        ["diagrams"] = Diagrams, ["drawings"] = Diagrams, ["clocks"] = Clocks,
-        ["drafts"] = Drafts, ["emails"] = Drafts, ["e-mails"] = Drafts, ["email drafts"] = Drafts, ["e-mail drafts"] = Drafts,
-        ["mail drafts"] = Drafts, ["movies"] = Movies, ["exports"] = Movies, ["videos"] = Movies, ["movie exports"] = Movies,
-        ["captures"] = Captures, ["screenshots"] = Captures, ["recordings"] = Captures,
-        ["last file"] = Last, ["latest file"] = Last, ["newest file"] = Last, ["last saved file"] = Last
-    };
+        ("chart", Charts), ("graph", Charts), ("bar chart", Charts), ("pie chart", Charts), ("donut chart", Charts),
+        ("note", Notes), ("document", Notes), ("diagram", Diagrams), ("drawing", Diagrams), ("clock", Clocks),
+        ("draft", Drafts), ("email", Drafts), ("e-mail", Drafts), ("email draft", Drafts), ("e-mail draft", Drafts),
+        ("mail draft", Drafts), ("movie", Movies), ("export", Movies), ("video", Movies), ("movie export", Movies),
+        ("capture", Captures), ("screenshot", Captures), ("recording", Captures)
+    }.SelectMany(item => new[] { (item.Item1, item.Item2), (item.Item1 + "s", item.Item2) })
+        .Append(("files", Files)).Append(("file", Last)).ToDictionary(item => item.Item1, item => item.Item2);
 
-    static readonly Regex spoken = new(@"^(?:please )?show (?:(?<whose>my|the|that) )?(?<what>[\p{L} -]+?)(?: in (?:file )?explorer)?$",
-        RegexOptions.CultureInvariant);
+    static readonly Regex spoken = new(
+        @"^(?:please )?(?:(?:can|could|would) you (?:please )?)?(?:show(?<me> me)?|open(?: up)?|bring up|pull up|find|where(?:'s|’s| is| are))" +
+        @"(?<whose> (?:my|the|that|this|our))?(?: (?<last>last|latest|newest|most recent|recent))?(?<saved> saved)? (?<what>[\p{L} -]+?)" +
+        @"(?: (?:please|for me))?(?: in (?:file )?explorer)?$", RegexOptions.CultureInvariant);
 
-    /// The kind a request asks to see: "show my files", "show my diagrams", "show that file". The request
-    /// is lowercase without closing punctuation.
+    /// The kind of saved file a request names: "show my files", "show me the draft", "open my last chart",
+    /// "where is that diagram", "show the last file". A file in the singular is the newest of all. The words
+    /// say whose or which, so "open notes" stays a request for an app. The request is lowercase without closing
+    /// punctuation. Whether an app of exactly that name comes first is the caller's to say.
     public static SavedFiles? Spoken(string request)
     {
         if (request is "show in explorer" or "show in file explorer") return Files;
-        if (spoken.Match(request) is not { Success: true } match || !match.Groups["whose"].Success) return null;
-        string whose = match.Groups["whose"].Value, what = match.Groups["what"].Value;
-        if (whose == "that") return what == "file" ? Last : null;
-        return words.GetValueOrDefault(what);
+        if (spoken.Match(request) is not { Success: true } match ||
+            !(match.Groups["me"].Success || match.Groups["whose"].Success || match.Groups["last"].Success || match.Groups["saved"].Success))
+            return null;
+        var kind = words.GetValueOrDefault(match.Groups["what"].Value);
+        return kind == Files && match.Groups["last"].Success ? Last : kind;
     }
 
     /// The kind a reveal step names, as Direct writes it into the step's text. A reveal without one shows all files.

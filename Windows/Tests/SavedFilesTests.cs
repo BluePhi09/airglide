@@ -47,13 +47,10 @@ public class SavedFilesTests : IDisposable
     public void EachSpokenKindIsKnown(string request, string kind) => Assert.Equal(kind, SavedFiles.Spoken(request)?.Name);
 
     [Theory]
-    [InlineData("show my chart")]
-    [InlineData("show the chart")]
-    [InlineData("show me my files")]
-    [InlineData("show that chart")]
-    [InlineData("show files")]
-    [InlineData("open my files")]
     [InlineData("show my favorite songs")]
+    [InlineData("open notepad")]
+    [InlineData("show me the save button")]
+    [InlineData("open file explorer")]
     public void OtherWordsAreNotAReveal(string request) => Assert.Null(SavedFiles.Spoken(request));
 
     [Fact]
