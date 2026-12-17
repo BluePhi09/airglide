@@ -72,6 +72,7 @@ struct FocusedEdit {
             let expected = (value as NSString).replacingCharacters(in: range, with: text)
             try Task.checkCancellation()
             let uncertain = UserIssue("Couldn’t verify the edit. Check the document before retrying.")
+            Bench.input(kind: "type", value: text, pid: pid)
             guard AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success
             else { throw uncertain }
             for _ in 0..<10 {

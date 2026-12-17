@@ -152,10 +152,11 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         guard let screen = NSScreen.main else { return }
-        session = Session(desktop: Desktop(screen: screen))
+        session = Session(desktop: Desktop(screen: screen), speech: Bench.dictation)
         if CommandLine.arguments.contains("--local") {
             session.launchSettings = Settings(provider: .tools, endpoint: Provider.tools.endpoint, model: "local")
         }
+        Bench.attach(session)
         canvas = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
         canvas.isOpaque = false

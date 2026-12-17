@@ -52,6 +52,7 @@ enum Calculator {
                   let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
                   let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)
             else { throw UserIssue("Keep Calculator in front while entering a calculation.") }
+            Bench.input(kind: "key", value: label, pid: pid)
             for event in [down, up] {
                 event.flags = key == "C" ? [] : .maskNumericPad
                 event.postToPid(pid)

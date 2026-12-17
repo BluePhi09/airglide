@@ -539,6 +539,7 @@ final class Session: ObservableObject {
 
     func submit(_ input: String, spoken: Bool = false) {
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        Bench.submitted(input)
         if previewing { endPreview() }
         if !spoken {
             if listening {
@@ -854,6 +855,8 @@ final class Session: ObservableObject {
             worker.enqueueNext(request)
             return request.queuedAt
         }
+        Bench.route(secondary: placement.secondary, tool: tool, edit: edit != nil, click: click != nil, open: target != nil,
+                    locate: locate, direct: direct?.action.rawValue, local: local, native: nativeActions, movie: movieMode)
         let config = settings
         let display = desktop
         worker.task = Task(priority: .userInitiated) {

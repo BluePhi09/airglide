@@ -376,6 +376,7 @@ struct NativeControl: @unchecked Sendable {
             throw UserIssue("The control or focused window changed. Please try again.")
         }
         let axAction = preferredAction.isNativeScoped ? preferredAction.rawValue : kAXPressAction
+        Bench.input(kind: "click", value: name, pid: pid)
         guard AXUIElementPerformAction(element, axAction as CFString) == .success else {
             throw UserIssue("Couldn’t confirm the control was pressed. Check the app before retrying.")
         }

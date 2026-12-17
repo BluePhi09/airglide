@@ -89,6 +89,7 @@ struct Desktop {
         try Task.checkCancellation()
         let validated = try input.validated()
         try validateTarget(pid: pid, takeover: takeover)
+        Bench.input(validated, pid: pid)
 
         switch validated {
         case .move(let target, let steps):
