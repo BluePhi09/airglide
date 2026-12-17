@@ -169,6 +169,8 @@ static class FocusChecks
             if (await ActionExecutionChecks.OpenNotepad(Started) is not var (app, notepad)) return "Notepad did not open a second window in front";
             Notepad = notepad;
             NotepadPid = app.Id;
+            // A check before may have left the person in control.
+            Desktop.Takeover.ResumeAssistantControl();
             await Show(new Bar(new()));
             return null;
         }
@@ -323,7 +325,8 @@ static class FocusChecks
         File.WriteAllLines(Path.Combine(folder, name), lines);
     }
 
-    [Check(Order = -1)]
+    // Runs after the checks of order zero, so they never share the desktop with the browser and windows this one starts.
+    [Check(Order = 1)]
     static async Task RequestsReachTheWindowThatWasInFrontAfterAllowOnce()
     {
         using var stage = new Stage();
@@ -332,6 +335,7 @@ static class FocusChecks
         string timed = Path.Combine(Path.GetTempPath(), "airglide-focus-timings-" + Guid.NewGuid().ToString("N") + ".txt");
         string? recording = null;
         Timings? timings = null;
+        var began = DateTime.Now.AddSeconds(-1);
         try
         {
             if (await stage.Open() is { } missing)
@@ -466,6 +470,18 @@ static class FocusChecks
             stage.Close();
             try { if (edge is { HasExited: false }) edge.Kill(true); } catch (InvalidOperationException) { }
             edge?.Dispose();
+            // Every browser process the check started goes, including helpers outside the first one's tree.
+            foreach (var helper in Process.GetProcessesByName("msedge"))
+                try
+                {
+                    if (helper.StartTime >= began)
+                    {
+                        helper.Kill();
+                        await helper.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    }
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException) { }
+                finally { helper.Dispose(); }
             try { await Task.Delay(500); Directory.Delete(profile, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             if (recording != null) File.Delete(recording);
             try { File.Delete(timed); } catch (IOException) { }
@@ -479,7 +495,7 @@ static partial class ProviderChecks
 {
     // Steps a model chose, through the vision loop and the steps that need no screenshot, reach the window that was in
     // front after a click on Allow once, and a later request in the same app runs with no review once allowed until quit.
-    [Check(Order = -1)]
+    [Check(Order = 1)]
     static async Task ModelStepsReachTheWindowThatWasInFrontAfterAllowOnce()
     {
         var replies = new Queue<string>();
