@@ -51,7 +51,7 @@ https://github.com/user-attachments/assets/65cf0de7-9e23-48e2-8612-95cf951802ec
 
 ### windows
 
-[Airglide-Windows.zip](https://github.com/castor639/airglide/releases/download/windows-v0.1.0/Airglide-Windows.zip) is a portable build for x64 windows 10 (2004 or later) and windows 11. unzip it and run `Airglide.exe`. setup and known limits are in the [release notes](https://github.com/castor639/airglide/releases/tag/windows-v0.1.0), and the source is in [Windows](Windows). every request in these clips is spoken. the chart and email clips come from an earlier build.
+[Airglide-Windows.zip](https://github.com/castor639/airglide/releases/download/windows-v0.1.1/Airglide-Windows.zip) is a portable build for x64 windows 10 (2004 or later) and windows 11. unzip it and run `Airglide.exe`. setup and known limits are in the [release notes](https://github.com/castor639/airglide/releases/tag/windows-v0.1.1), and the source is in [Windows](Windows). every request in these clips is spoken. the clips were recorded with 0.1.0 and earlier builds: in the charts clip the pie chart still comes out as a donut, which 0.1.1 fixes.
 
 the mouse pointer doesn't show in these recordings because windows hides it on a vm with no mouse attached. the clicks are real.
 
@@ -100,7 +100,7 @@ ask while airglide is busy and the request waits its turn on the same assistant.
 
 [Airglide-Mac.dmg](https://github.com/castor639/airglide/releases/latest/download/Airglide-Mac.dmg) for apple silicon macs on macos 14 or later. the build is ad hoc signed, so macos asks you to approve it the first time: system settings, privacy & security, open anyway.
 
-[Airglide-Windows.zip](https://github.com/castor639/airglide/releases/download/windows-v0.1.0/Airglide-Windows.zip) for x64 windows 10 (2004 or later) and windows 11. the build is unsigned, so windows smartscreen warns you the first time: more info, run anyway.
+[Airglide-Windows.zip](https://github.com/castor639/airglide/releases/download/windows-v0.1.1/Airglide-Windows.zip) for x64 windows 10 (2004 or later) and windows 11. the build is unsigned, so windows smartscreen warns you the first time: more info, run anyway.
 
 ## build
 
