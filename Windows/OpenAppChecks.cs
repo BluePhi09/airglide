@@ -58,6 +58,7 @@ static class OpenAppChecks
     }
     const int LiveRegionChangedEvent = 20024;
     [DllImport("user32")] static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32")] static extern bool LockSetForegroundWindow(uint code);
 
     /// The other process of the speech loop check, started with --uia-harness: a tool with a window in front that
     /// reads Airglide's bar through UI Automation on its own window thread, as simple tools do, while it listens for
@@ -91,14 +92,25 @@ static class OpenAppChecks
         var window = new Window { Title = "Airglide UIA harness", Width = 420, Height = 180, Left = 60, Top = 60,
             WindowStartupLocation = WindowStartupLocation.Manual, Content = new TextBlock { Text = "Reading Airglide's bar", Margin = new(20) } };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        // While the check asks for it, the tool keeps the foreground to itself, as when Windows refuses an app
+        // started from the background its place in front.
+        string hold = stop + ".hold";
+        bool held = false;
         timer.Tick += (_, _) =>
         {
             if (File.Exists(stop))
             {
                 timer.Stop();
+                if (held) LockSetForegroundWindow(2);
                 window.Close();
                 app.Shutdown();
                 return;
+            }
+            if (File.Exists(hold) != held)
+            {
+                held = !held;
+                if (held) window.Activate();
+                LockSetForegroundWindow(held ? 1u : 2u);
             }
             var clock = Stopwatch.StartNew();
             SelectionImportChecks.PollOnce(ui, all, target, ref refused);
@@ -185,13 +197,15 @@ static class OpenAppChecks
             long slowest = 0;
             string slowestLine = "";
             var lines = new List<string>();
-            for (int round = 0; round < 4; round++)
+            for (int round = 0; round < 6; round++)
             {
                 if (round % 2 == 0)
                 {
                     Calculator.CloseStartedSince(began);
                     await Checks.Until(() => !calculators.Any(name => Process.GetProcessesByName(name).Length > 0), 5000);
                 }
+                // The last rounds keep the tool in front while Calculator starts behind it.
+                if (round == 4) File.WriteAllText(stop + ".hold", "");
                 foreach (string words in new[] { "Open Calculator.", "Open Calculator and add 2 and 2." })
                 {
                     // Another app is in front when a person speaks. It is asked without joining its input,
@@ -205,7 +219,8 @@ static class OpenAppChecks
                     long ms = clock.ElapsedMilliseconds;
                     string reply = session.Pending?.Message ?? session.Current.Error ?? session.Reply?.Text ?? session.Status;
                     if (session.Pending != null) session.DenyReview();
-                    string line = $"round {round + 1} · {words} · {ms} ms · {reply}{(behind ? "" : " (the tool was not in front)")}";
+                    string line = $"round {round + 1}{(round >= 4 ? " (tool holds the foreground)" : "")} · {words} · {ms} ms · {reply}" +
+                        (behind ? "" : " (the tool was not in front)");
                     lines.Add(line);
                     File.AppendAllText(log, line + "\n");
                     if (ms > slowest) (slowest, slowestLine) = (ms, line);
