@@ -84,18 +84,21 @@ enum Timings {
         live?.instruction(characters())
     }
 
-    /// The current request captured the screen.
-    static func captured(_ shot: (jpeg: Data, pixels: [UInt8]),
+    /// The current request captured the screen. `reused` says whether a picture taken while the words were said was
+    /// sent because the screen still looked the same.
+    static func captured(_ shot: (jpeg: Data, pixels: [UInt8]), reused: Bool? = nil,
                          since start: ContinuousClock.Instant) -> (jpeg: Data, pixels: [UInt8]) {
-        live?.captured(shot.jpeg, duration: ContinuousClock.now - start)
+        live?.captured(shot.jpeg, reused: reused, duration: ContinuousClock.now - start)
         return shot
     }
 
     /// The current request read the front window's controls over Accessibility: the controls it kept, the elements it
     /// looked at to find them, and whether it read them now or took them from the live index.
-    static func scanned(_ controls: Int, elements: Int? = nil, source: ScanSource = .scan,
-                        since start: ContinuousClock.Instant) {
-        live?.scanned(controls, elements: elements, source: source, duration: ContinuousClock.now - start)
+    /// From the index, `age` is how old its read was and `verify` how long the recheck of the chosen control took.
+    static func scanned(_ controls: Int, elements: Int? = nil, source: ScanSource = .scan, age: Duration? = nil,
+                        verify: Duration? = nil, since start: ContinuousClock.Instant) {
+        live?.scanned(controls, elements: elements, source: source, age: age, verify: verify,
+                      duration: ContinuousClock.now - start)
     }
 
     /// The current request's screen capture was encoded as a JPEG. The capture it belongs to is marked next.
@@ -325,6 +328,7 @@ struct CaptureMarks: Sendable, Equatable {
     var height: Int?
     var jpegBytes: Int
     var encode: Duration?
+    var reused: Bool?
 }
 
 /// Where a request's list of controls came from: a read of the front window made for it, or the live index.
@@ -339,6 +343,9 @@ struct ScanMarks: Sendable, Equatable {
     var controls: Int
     var elements: Int?
     var source: ScanSource = .scan
+    /// From the index: how old its read was, and how long the recheck of the chosen control took.
+    var age: Duration?
+    var verify: Duration?
 }
 
 /// What URLSession measured for one model call, in milliseconds. The upload is the time from the first byte of the
@@ -769,23 +776,25 @@ final class RequestTiming: @unchecked Sendable {
         locked { encode = duration }
     }
 
-    func captured(_ jpeg: Data, duration: Duration) {
+    func captured(_ jpeg: Data, reused: Bool? = nil, duration: Duration) {
         let size = Timings.jpegSize(jpeg)
         locked {
             marks.captures += 1
             // A thumbnail for a change check encodes no picture.
             let shot = CaptureMarks(duration: duration, width: size?.width, height: size?.height, jpegBytes: jpeg.count,
-                                    encode: jpeg.isEmpty ? nil : encode)
+                                    encode: jpeg.isEmpty ? nil : encode, reused: reused)
             encode = nil
             capture = shot
             if !jpeg.isEmpty && marks.firstCapture == nil { marks.firstCapture = shot }
         }
     }
 
-    func scanned(_ controls: Int, elements: Int? = nil, source: ScanSource = .scan, duration: Duration) {
+    func scanned(_ controls: Int, elements: Int? = nil, source: ScanSource = .scan, age: Duration? = nil,
+                 verify: Duration? = nil, duration: Duration) {
         locked {
             marks.scans += 1
-            let read = ScanMarks(duration: duration, controls: controls, elements: elements, source: source)
+            let read = ScanMarks(duration: duration, controls: controls, elements: elements, source: source, age: age,
+                                 verify: verify)
             scan = read
             if marks.firstScan == nil { marks.firstScan = read }
         }
@@ -1272,6 +1281,9 @@ struct TimingRecord {
         var upload: Int?
         var firstByte: Int?
         var modelAction: Int?
+        var indexAge: Int?
+        var verify: Int?
+        var pictureReused: Bool?
     }
 
     var request: Int
@@ -1402,7 +1414,9 @@ struct TimingRecord {
                     encode: m.firstCapture?.encode.map { Self.milliseconds($0) }, pictureBytes: m.firstCapture?.jpegBytes,
                     prompt: span(firstCall?.prompt, firstCall?.sent), bodyBytes: firstCall?.bytesSent,
                     upload: firstCall?.network?.upload, firstByte: firstCall?.network?.firstByte,
-                    modelAction: span(firstCall?.sent, firstCall?.action))
+                    modelAction: span(firstCall?.sent, firstCall?.action),
+                    indexAge: m.firstScan?.age.map { Self.milliseconds($0) },
+                    verify: m.firstScan?.verify.map { Self.milliseconds($0) }, pictureReused: m.firstCapture?.reused)
         finals = m.finals.map { (at: Self.milliseconds(from: origin, to: $0.at), changed: $0.changed) }
         audio = m.audio.map { Self.milliseconds($0) }
         catalogScannedWhileJudging = m.judgeCatalogScan != nil
@@ -1508,7 +1522,10 @@ struct TimingRecord {
                 ("body_bytes", .number(look.bodyBytes)),
                 ("upload_ms", .number(look.upload)),
                 ("first_byte_ms", .number(look.firstByte)),
-                ("model_action_ms", .number(look.modelAction))
+                ("model_action_ms", .number(look.modelAction)),
+                ("index_age_ms", .number(look.indexAge)),
+                ("verify_ms", .number(look.verify)),
+                ("picture_reused", .flag(look.pictureReused))
             ])),
             ("finals", .array(finals.map { TimingValue.object([("at_ms", .int($0.at)), ("text_changed", .bool($0.changed))]) })),
             ("audio_ms", .number(audio)),

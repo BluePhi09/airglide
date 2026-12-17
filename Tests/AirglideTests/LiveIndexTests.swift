@@ -464,6 +464,12 @@ final class LiveIndexTests: XCTestCase {
         XCTAssertNil(index.current, "Switching off drops what the index held.")
     }
 
+    func testIndexMadeByASessionNeverStartsByItself() async throws {
+        let session = Session(desktop: Desktop(screen: try XCTUnwrap(NSScreen.main)))
+        XCTAssertFalse(session.liveIndex.started)
+        XCTAssertFalse(session.liveIndex.active)
+    }
+
     func testSwitchIsStoredAsOffSoAMissingValueMeansOn() {
         let defaults = UserDefaults.standard
         let saved = defaults.object(forKey: LiveIndex.offKey)
@@ -474,5 +480,30 @@ final class LiveIndexTests: XCTestCase {
         XCTAssertEqual(LiveIndex.switchedOn, !LiveIndex.launchOff)
         defaults.set(true, forKey: LiveIndex.offKey)
         XCTAssertFalse(LiveIndex.switchedOn)
+    }
+
+    // MARK: The picture taken while speaking
+
+    func testPictureTakenWhileSpeakingIsDroppedWhenNoModelRequestFollows() async throws {
+        let session = Session(desktop: Desktop(screen: try XCTUnwrap(NSScreen.main)))
+        session.launchSettings = Settings()
+        session.standIn = { _ in Action(action: .done, message: "Done") }
+        weak var afterClick: NSObject?
+        weak var afterUnanswered: NSObject?
+        do {
+            let marker = NSObject()
+            afterClick = marker
+            session.submit("click the Save button", spoken: true,
+                           picture: ScreenAhead(jpeg: Data([1]), pixels: [], display: 1, bounds: .zero, filter: marker))
+        }
+        XCTAssertNil(afterClick, "A built-in click lets the picture go as soon as it is routed.")
+        do {
+            let marker = NSObject()
+            afterUnanswered = marker
+            session.submit("what is on this page", spoken: true,
+                           picture: ScreenAhead(jpeg: Data([1]), pixels: [], display: 1, bounds: .zero, filter: marker))
+        }
+        XCTAssertNil(afterUnanswered, "A request with no model to send it to lets the picture go at once.")
+        session.stop()
     }
 }

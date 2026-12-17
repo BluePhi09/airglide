@@ -402,7 +402,7 @@ final class TimingsTests: XCTestCase {
         m.calls[0].host = "api.example.com"
         m.pause = .milliseconds(800)
         let line = TimingRecord(m, launch: launch).line
-        let expected = #"{"request":1,"launch":"launch1","time":"2027-01-15T07:59:57.700Z","source":"spoken","text":"click the blue button","route":"vision","outcome":"done","message":null,"reply_characters":12,"first_action_kind":"input","marks_ms":{"speech_start":0,"last_words":1500,"last_sound":1450,"deadline":2300,"judge_start":null,"judge_end":null,"end_of_speech":2300,"decode_start":null,"decode_end":null,"transcript":2300,"started":2302,"plan":4900,"model_action":null,"pointer_shown":null,"review_shown":null,"review_resolved":null,"first_action":5100,"reply_shown":5600,"speech_started":null,"finished":5600},"durations_ms":{"last_words_to_end_of_speech":800,"last_words_to_deadline":800,"deadline_to_transcript":0,"judge":null,"decode":null,"end_of_speech_to_transcript":0,"last_sound_to_transcript":850,"transcript_to_started":2,"transcript_to_plan":2600,"plan_to_first_action":200,"plan_to_first_action_without_review":200,"end_of_speech_to_first_action":2800,"end_of_speech_to_first_action_without_review":2800,"last_sound_to_first_action":3650,"last_sound_to_first_action_without_review":3650,"transcript_to_first_action":2800,"reply_to_speech":null,"total":3300,"total_without_review":3300,"started_to_first_call":298,"end_of_speech_to_first_call":300,"transcript_to_first_call":300,"model_wait":2300,"review_wait":0,"queue_wait":null,"key_read":0,"catalog_scan":0},"look":{"scan_source":null,"scan_ms":null,"scan_elements":null,"scan_controls":null,"screenshot_ms":null,"encode_ms":null,"picture_bytes":null,"prompt_ms":null,"body_bytes":401000,"upload_ms":null,"first_byte_ms":null,"model_action_ms":null},"finals":[{"at_ms":1200,"text_changed":true},{"at_ms":1700,"text_changed":false}],"audio_ms":null,"catalog_scanned_while_judging":false,"reviews":0,"provider":"chat","model":"test-model","host":"api.example.com","model_calls":1,"screenshots":1,"captures":0,"ax_scans":0,"key_reads":0,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"tokens":{"usage":"reported","input":1500,"output":40,"cached_input":null,"cache_write":null,"reasoning":null,"total":null},"calls":[{"sent_ms":2600,"received_ms":4900,"duration_ms":2300,"action_ms":null,"status":200,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"instruction_characters":null,"prompt_ms":null,"build_ms":null,"key_read_ms":null,"capture_ms":null,"encode_ms":null,"capture_width":null,"capture_height":null,"capture_jpeg_bytes":null,"scan_ms":null,"scan_controls":null,"scan_elements":null,"scan_source":null,"first_byte_ms":null,"upload_ms":null,"http_ms":null,"dns_ms":null,"connect_ms":null,"tls_ms":null,"reused_connection":null,"protocol":null,"usage":"reported","input_tokens":1500,"output_tokens":40,"cached_input_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null,"total_tokens":null}],"action_pace":"Standard","automatic_actions":false,"speech_engine":"apple","pause":"normal","pause_ms":800,"options":[],"app_version":"9.9.9","macos":"Version 15.0 (Build 24A335)","hardware":"Mac15,3","chip":"Apple M3"}"#
+        let expected = #"{"request":1,"launch":"launch1","time":"2027-01-15T07:59:57.700Z","source":"spoken","text":"click the blue button","route":"vision","outcome":"done","message":null,"reply_characters":12,"first_action_kind":"input","marks_ms":{"speech_start":0,"last_words":1500,"last_sound":1450,"deadline":2300,"judge_start":null,"judge_end":null,"end_of_speech":2300,"decode_start":null,"decode_end":null,"transcript":2300,"started":2302,"plan":4900,"model_action":null,"pointer_shown":null,"review_shown":null,"review_resolved":null,"first_action":5100,"reply_shown":5600,"speech_started":null,"finished":5600},"durations_ms":{"last_words_to_end_of_speech":800,"last_words_to_deadline":800,"deadline_to_transcript":0,"judge":null,"decode":null,"end_of_speech_to_transcript":0,"last_sound_to_transcript":850,"transcript_to_started":2,"transcript_to_plan":2600,"plan_to_first_action":200,"plan_to_first_action_without_review":200,"end_of_speech_to_first_action":2800,"end_of_speech_to_first_action_without_review":2800,"last_sound_to_first_action":3650,"last_sound_to_first_action_without_review":3650,"transcript_to_first_action":2800,"reply_to_speech":null,"total":3300,"total_without_review":3300,"started_to_first_call":298,"end_of_speech_to_first_call":300,"transcript_to_first_call":300,"model_wait":2300,"review_wait":0,"queue_wait":null,"key_read":0,"catalog_scan":0},"look":{"scan_source":null,"scan_ms":null,"scan_elements":null,"scan_controls":null,"screenshot_ms":null,"encode_ms":null,"picture_bytes":null,"prompt_ms":null,"body_bytes":401000,"upload_ms":null,"first_byte_ms":null,"model_action_ms":null,"index_age_ms":null,"verify_ms":null,"picture_reused":null},"finals":[{"at_ms":1200,"text_changed":true},{"at_ms":1700,"text_changed":false}],"audio_ms":null,"catalog_scanned_while_judging":false,"reviews":0,"provider":"chat","model":"test-model","host":"api.example.com","model_calls":1,"screenshots":1,"captures":0,"ax_scans":0,"key_reads":0,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"tokens":{"usage":"reported","input":1500,"output":40,"cached_input":null,"cache_write":null,"reasoning":null,"total":null},"calls":[{"sent_ms":2600,"received_ms":4900,"duration_ms":2300,"action_ms":null,"status":200,"bytes_sent":401000,"screenshot_bytes_sent":400000,"bytes_received":300,"instruction_characters":null,"prompt_ms":null,"build_ms":null,"key_read_ms":null,"capture_ms":null,"encode_ms":null,"capture_width":null,"capture_height":null,"capture_jpeg_bytes":null,"scan_ms":null,"scan_controls":null,"scan_elements":null,"scan_source":null,"first_byte_ms":null,"upload_ms":null,"http_ms":null,"dns_ms":null,"connect_ms":null,"tls_ms":null,"reused_connection":null,"protocol":null,"usage":"reported","input_tokens":1500,"output_tokens":40,"cached_input_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null,"total_tokens":null}],"action_pace":"Standard","automatic_actions":false,"speech_engine":"apple","pause":"normal","pause_ms":800,"options":[],"app_version":"9.9.9","macos":"Version 15.0 (Build 24A335)","hardware":"Mac15,3","chip":"Apple M3"}"#
         XCTAssertEqual(line, expected)
         XCTAssertNotNil(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
     }
@@ -613,11 +613,38 @@ final class TimingsTests: XCTestCase {
         XCTAssertEqual(look["scan_elements"] as? Int, 85)
         XCTAssertEqual(look["scan_controls"] as? Int, 12)
         for key in ["screenshot_ms", "encode_ms", "picture_bytes", "prompt_ms", "body_bytes", "upload_ms",
-                    "first_byte_ms", "model_action_ms"] {
+                    "first_byte_ms", "model_action_ms", "index_age_ms", "verify_ms", "picture_reused"] {
             XCTAssertTrue(look[key] is NSNull, key)
         }
         XCTAssertTrue((record["marks_ms"] as? [String: Any])?["model_action"] is NSNull)
         XCTAssertEqual(lines.all.first?.summary.hasSuffix(" · look: scan 150 ms for 12 controls"), true)
+    }
+
+    @MainActor
+    func testLookFromTheIndexSaysSoWithItsAgeRecheckAndReusedPicture() async throws {
+        let lines = Lines()
+        let recorder = TimingRecorder(launch: launch, output: lines.output)
+        let timing = recorder.start("what is on this page", spoken: false, rule: false, queued: false, route: "model")
+        timing.scanned(46, elements: 212, source: .index, age: .milliseconds(850), verify: .milliseconds(4),
+                       duration: .milliseconds(5))
+        let picture = Self.jpeg(width: 1440, height: 900)
+        timing.captured(picture, reused: true, duration: .milliseconds(60))
+        timing.replied("A page about trains")
+        timing.ended()
+        recorder.flush()
+        let record = try XCTUnwrap(lines.records().first)
+        let look = try XCTUnwrap(record["look"] as? [String: Any])
+        XCTAssertEqual(look["scan_source"] as? String, "index")
+        XCTAssertEqual(look["scan_ms"] as? Int, 5)
+        XCTAssertEqual(look["scan_elements"] as? Int, 212)
+        XCTAssertEqual(look["scan_controls"] as? Int, 46)
+        XCTAssertEqual(look["index_age_ms"] as? Int, 850)
+        XCTAssertEqual(look["verify_ms"] as? Int, 4)
+        XCTAssertEqual(look["screenshot_ms"] as? Int, 60)
+        XCTAssertEqual(look["picture_reused"] as? Bool, true)
+        XCTAssertTrue(look["encode_ms"] is NSNull, "A picture sent as it was taken while speaking is not encoded again.")
+        XCTAssertEqual(look["picture_bytes"] as? Int, picture.count)
+        XCTAssertEqual(lines.all.first?.summary.hasSuffix(" · look: index 5 ms for 46 controls, screenshot 60 ms"), true)
     }
 
     @MainActor

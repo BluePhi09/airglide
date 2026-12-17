@@ -31,9 +31,24 @@ final class Session: ObservableObject {
     private var outputChanges: AnyCancellable?
     var running: Bool { previewing || workers.contains(where: \.running) }
     @Published var listening = false {
-        didSet { if listening && !oldValue { warmUpModel() } }
+        didSet {
+            if listening && !oldValue { warmUpModel() }
+            if listening != oldValue { liveIndex.attentionChanged() }
+        }
     }
-    @Published private(set) var compact = true
+    @Published private(set) var compact = true {
+        didSet { if compact != oldValue { liveIndex.attentionChanged() } }
+    }
+    /// The front window's controls, kept ready while Airglide listens or its command field is open. The app starts it;
+    /// a session made in a test never does.
+    let liveIndex = LiveIndex()
+    /// A screenshot taken when spoken words began, for the model request they may become. That request's first step
+    /// takes it; anything else the words turn out to be drops it at once.
+    private var spokenPicture: ScreenAhead?
+    private var spokenPictureTask: Task<Void, Never>?
+    /// Set once a model request has captured the screen in this run, so an early picture never brings up the system's
+    /// screen capture alert in the middle of a built-in command.
+    private var screenCaptured = false
     let meter = VoiceMeter()
     @Published var pending: Action?
     var output: VoiceSettings { narration.settings }
@@ -117,6 +132,12 @@ final class Session: ObservableObject {
         narration.onLevel = { [weak self] in self?.meter.level = $0 }
         narration.onListeningGateChange = { [weak self] in self?.gateMicrophone($0) }
         self.speech.setServerRecognition(narration.settings.serverRecognition)
+        liveIndex.display = { [weak self] in self?.desktop.bounds ?? .zero }
+        liveIndex.busy = { [weak self] in self?.running ?? false }
+        liveIndex.attentive = { [weak self] in
+            guard let self else { return false }
+            return self.listening || !self.compact
+        }
     }
 
     func saveRule(_ rule: Rule) {
@@ -478,6 +499,8 @@ final class Session: ObservableObject {
             voiceCommand(stop)
             return
         }
+        if opening { lookAhead() }
+        prepareTarget(endpoint.text)
         // The words show as they are spoken, even over a running task's caption or above a reply.
         if opening { lastHeard = "" }
         status = endpoint.text
@@ -511,7 +534,9 @@ final class Session: ObservableObject {
             if listening && CommandLine.value("--whisper") == nil { startDictation() }
         case .drop:
             status = ""
+            wordsCameToNothing()
         case .draft(let words):
+            wordsCameToNothing()
             // The words show in the caption too, since the command field is hidden while the bar is folded.
             if draft.isEmpty || draft == voiceDraft {
                 draft = words
@@ -591,8 +616,10 @@ final class Session: ObservableObject {
     }
 
     private func voiceCommand(_ words: String, heard spoken: String? = nil) {
+        let picture = takeSpokenPicture()
         guard !narration.shouldIgnoreHeardInput(words) else {
             status = ""
+            liveIndex.lookedFor()
             return
         }
         lastHeard = spoken ?? words
@@ -605,7 +632,7 @@ final class Session: ObservableObject {
             stop()
             return
         }
-        submit(words, spoken: true)
+        submit(words, spoken: true, picture: picture)
     }
 
     private func voiceError(_ message: String) {
@@ -615,6 +642,7 @@ final class Session: ObservableObject {
 
     private func stopVoice() {
         voiceTurn = UUID()
+        wordsCameToNothing()
         sounds.stop()
         endpoint.cancel()
         room.reset()
@@ -629,7 +657,8 @@ final class Session: ObservableObject {
         meter.level = 0
     }
 
-    func submit(_ input: String, spoken: Bool = false) {
+    /// `picture` is a screenshot taken when the spoken words began. Only a request to the model with the screen sends it.
+    func submit(_ input: String, spoken: Bool = false, picture: ScreenAhead? = nil) {
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         Timings.submitted(input, spoken: spoken) { [weak self] in self?.status ?? "" }
         if previewing { endPreview() }
@@ -643,6 +672,7 @@ final class Session: ObservableObject {
             if listening && endpoint.isOpen {
                 silence?.cancel()
                 endpoint.cancel()
+                wordsCameToNothing()
                 startDictation()
             }
             draft = ""
@@ -664,7 +694,7 @@ final class Session: ObservableObject {
             }
         }
         if !rules.isEmpty && trigger(.phrase(input), spoken: spoken) { return }
-        runRequest(input, spoken: spoken)
+        runRequest(input, spoken: spoken, picture: picture)
     }
 
     private func handleSessionCommand(_ input: String, spoken: Bool = false) -> Bool {
@@ -766,7 +796,7 @@ final class Session: ObservableObject {
     /// on the assistant it waited for, or the task history on the report assistant.
     private func runRequest(_ input: String, spoken: Bool, sourceRule: Rule? = nil,
                             history: TaskOverviewSnapshot? = nil, on assistant: Worker? = nil, fromQueue: Bool = false,
-                            afterOpen: Bool = false) {
+                            afterOpen: Bool = false, picture: ScreenAhead? = nil) {
         RequestReport.line("request \(RequestReport.words(input)) \(spoken ? "spoken" : "typed") fromQueue \(fromQueue) afterOpen \(afterOpen)")
         /// Notes a return before any task begins.
         func early(_ reason: String) { RequestReport.line("return before a task: " + reason) }
@@ -887,6 +917,11 @@ final class Session: ObservableObject {
             target == nil && direct == nil && shortcut == nil &&
             (CommandLine.value("--movie") != nil ||
              (MovieEdit.parse(prompt, last: .zoom) != nil && !conversation.editor.exportsWithoutMovie(prompt)))
+        // The early picture goes only to a request that asks the model and may send the screen. Anything else lets it
+        // go when this function returns.
+        let ahead = placement.secondary || tool != nil || edit != nil || click != nil || shortcut != nil
+            || calculatorKeys != nil || calculatorSum != nil || target != nil || locate || local || direct != nil
+            || movieMode || hearingCheck || fromQueue ? nil : picture
         guard settings.provider != .demo || hearingCheck || placement.secondary || movieMode || tool != nil ||
                 locate || direct != nil || target != nil || click != nil || edit != nil || shortcut != nil
                 || calculatorKeys != nil else {
@@ -1079,7 +1114,7 @@ final class Session: ObservableObject {
                     let message = try await execute(direct, worker: worker, display: display, confirmNative: true)
                     step = Action(action: .done, message: message)
                 } else {
-                    step = try await runVision(worker, config: config, display: display, last: last)
+                    step = try await runVision(worker, config: config, display: display, last: last, ahead: ahead)
                 }
                 try Task.checkCancellation()
                 guard worker.isCurrent(generation: generation) else {
@@ -1220,9 +1255,16 @@ final class Session: ObservableObject {
     private func locateControl(_ worker: Worker, display: Desktop) async throws -> Action? {
         if let done = standIn?(.locate(worker.title)) { return done }
         let state = Workspace(display)
-        let target = await NativeControl.resolve(worker.title, display: display, pid: state.front)
+        let control: NativeControl
+        if let indexed = await indexedLocation(worker.title, pid: state.front, display: display) {
+            control = indexed
+        } else {
+            let target = await NativeControl.resolve(worker.title, display: display, pid: state.front)
+            try Task.checkCancellation()
+            guard let found = target.control else { return nil }
+            control = found
+        }
         try Task.checkCancellation()
-        guard let control = target.control else { return nil }
         let click = control.click(in: display.bounds)
         guard state.matches(Workspace(display), step: click, display: display),
               let x = click.x, let y = click.y else { throw UserIssue("Target moved. Try again.") }
@@ -1546,11 +1588,18 @@ final class Session: ObservableObject {
             }
         }
         worker.progress = "Finding \(request.label)"
-        let matches = await NativeControl.scan(pid: state.front, display: display.bounds, label: request.label)
-        try Task.checkCancellation()
-        guard matches.count == 1, let control = matches.first else {
-            throw UserIssue("Couldn’t identify one visible “\(request.label)” control in \(state.frontName).")
+        let control: NativeControl
+        if let indexed = await indexedControl(labelled: request.label, pid: state.front, display: display) {
+            control = indexed
+        } else {
+            let matches = await NativeControl.scan(pid: state.front, display: display.bounds, label: request.label)
+            try Task.checkCancellation()
+            guard matches.count == 1, let found = matches.first else {
+                throw UserIssue("Couldn’t identify one visible “\(request.label)” control in \(state.frontName).")
+            }
+            control = found
         }
+        try Task.checkCancellation()
         let click = control.click(in: display.bounds)
         return try await inputLane.run(workerID: worker.id) {
             guard state.matches(Workspace(display), step: click, display: display) else {
@@ -1755,6 +1804,106 @@ final class Session: ObservableObject {
         Client.warmUps.warm(settings)
     }
 
+    /// Spoken words began. The index reads the front window now. When the model sends the screen, Screen Recording is
+    /// allowed and a model request has already captured the screen in this run, one screenshot is taken for the model
+    /// request the words may become. It stays in memory only until the words settle.
+    private func lookAhead() {
+        guard liveIndex.active else { return }
+        liveIndex.speechStarted()
+        dropSpokenPicture()
+        let config = settings
+        let pictureKey = [config.provider.rawValue, config.endpoint, config.model].joined(separator: " ")
+        guard screenCaptured, config.provider != .tools, config.provider != .demo, config.usesScreen,
+              !picturesRefused.contains(pictureKey), CGPreflightScreenCaptureAccess() else { return }
+        let display = desktop
+        spokenPictureTask = Task { [weak self] in
+            guard let shot = try? await display.screenshotAhead(), !Task.isCancelled else { return }
+            self?.spokenPicture = shot
+        }
+    }
+
+    /// Words that already make a whole click command have their control found and rechecked in the index while the
+    /// pause runs out, so the request can act without reading it again.
+    private func prepareTarget(_ words: String) {
+        guard liveIndex.active,
+              let click = NamedClick(SpokenControlRequest.reading(DisplayRequest(Assignment(words).prompt).prompt)),
+              click.app == nil,
+              let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        liveIndex.prepare(labelled: click.label, pid: front, display: desktop.bounds)
+    }
+
+    /// The early screenshot, taken out of the session for the request that may send it. One still being taken is
+    /// dropped.
+    private func takeSpokenPicture() -> ScreenAhead? {
+        defer { dropSpokenPicture() }
+        return spokenPicture
+    }
+
+    private func dropSpokenPicture() {
+        spokenPictureTask?.cancel()
+        spokenPictureTask = nil
+        spokenPicture = nil
+    }
+
+    /// The words were dropped, kept as a draft or cut off: the early screenshot goes, and the index stops watching for
+    /// changes inside the window.
+    private func wordsCameToNothing() {
+        dropSpokenPicture()
+        liveIndex.lookedFor()
+    }
+
+    /// The control a named click means, from the index: only when the index is fresh, read the whole window and finds
+    /// exactly one match, and one read made now finds that control where the index says. Otherwise nil, and the request
+    /// scans the window once, as without the index.
+    private func indexedControl(labelled label: String, pid: pid_t, display: Desktop) async -> NativeControl? {
+        guard liveIndex.active else { return nil }
+        defer { liveIndex.lookedFor() }
+        let started = ContinuousClock.now
+        guard let snapshot = await liveIndex.ready(for: pid, display: display.bounds),
+              let entry = snapshot.control(labelled: label), let control = entry.control else { return nil }
+        let checked = ContinuousClock.now
+        let verdict: IndexVerdict
+        if let prepared = liveIndex.preparedVerdict(labelled: label, in: snapshot) {
+            verdict = prepared
+        } else {
+            verdict = await liveIndex.recheck(entry, in: snapshot)
+        }
+        guard verdict == .current, !Task.isCancelled else { return nil }
+        Timings.scanned(1, elements: snapshot.read.visited, source: .index, age: checked - snapshot.ended,
+                        verify: ContinuousClock.now - checked, since: started)
+        return control
+    }
+
+    /// The control a "where is" request means, from the index, under the same conditions as a named click. Otherwise
+    /// nil, and the request resolves on a scan made now.
+    private func indexedLocation(_ prompt: String, pid: pid_t, display: Desktop) async -> NativeControl? {
+        guard liveIndex.active else { return nil }
+        defer { liveIndex.lookedFor() }
+        let started = ContinuousClock.now
+        guard let snapshot = await liveIndex.ready(for: pid, display: display.bounds), snapshot.read.complete else {
+            return nil
+        }
+        let target = await NativeControl.resolve(prompt, display: display, pid: pid, index: snapshot)
+        guard case .resolved = target.resolution, let control = target.control,
+              let entry = snapshot.entry(for: control) else { return nil }
+        let checked = ContinuousClock.now
+        guard await liveIndex.recheck(entry, in: snapshot) == .current, !Task.isCancelled else { return nil }
+        Timings.scanned(snapshot.read.entries.count, elements: snapshot.read.visited, source: .index,
+                        age: checked - snapshot.ended, verify: ContinuousClock.now - checked, since: started)
+        return control
+    }
+
+    /// The controls the first step of a model request lists, from the index when it is fresh and its list is the one a
+    /// scan made now would give, in the same order, so the prompt starts the same as before.
+    private func indexedModelControls(pid: pid_t, display: Desktop) -> [NativeControl]? {
+        let started = ContinuousClock.now
+        guard liveIndex.active, let snapshot = liveIndex.fresh(for: pid, display: display.bounds),
+              let controls = snapshot.modelControls else { return nil }
+        Timings.scanned(min(48, snapshot.read.entries.count), elements: snapshot.read.visited, source: .index,
+                        age: started - snapshot.ended, since: started)
+        return controls
+    }
+
     private func client(for worker: Worker, config: Settings) async throws -> Client {
         let generation = worker.generation
         let launchKey = launchModel?.key(for: config)
@@ -1814,7 +1963,10 @@ final class Session: ObservableObject {
         if voice && !listening { toggleMic() }
     }
 
-    private func runVision(_ worker: Worker, config: Settings, display: Desktop, last: Reply?) async throws -> Action {
+    /// `ahead` is a screenshot taken when the spoken words began. The first step sends it if the screen still looks the
+    /// same, and drops it either way.
+    private func runVision(_ worker: Worker, config: Settings, display: Desktop, last: Reply?,
+                           ahead: ScreenAhead? = nil) async throws -> Action {
         let capabilities = PlannerCapabilities.from(settings: config, screenPermissionGranted: CGPreflightScreenCaptureAccess(),
                                                      accessibilityGranted: AXIsProcessTrusted())
         let decision = IntentPlanner.plan(worker.title, context: &worker.plan, capabilities: capabilities,
@@ -1874,14 +2026,32 @@ final class Session: ObservableObject {
             step.message = [step.message, notice].compactMap { $0 }.joined(separator: " ")
             return step
         }
+        var early = ahead
+        var firstLook = true
         for _ in 0..<10 {
             try Task.checkCancellation()
             let revision = inputLane.revision
             let state = Workspace(display)
-            async let scan = allowInput ? NativeControl.scan(pid: state.front, display: display.bounds) : []
+            // Only the first look may come from the index: after Airglide acts, the window can change with no notice.
+            let indexed = firstLook && allowInput ? indexedModelControls(pid: state.front, display: display) : nil
+            async let scan = allowInput && indexed == nil ? NativeControl.scan(pid: state.front, display: display.bounds) : []
             let image: (jpeg: Data, pixels: [UInt8])
-            if seeing { image = try await display.screenshot() } else { image = (Data(), []) }
-            let controls = await scan
+            if seeing {
+                if let picture = early, ContinuousClock.now - picture.taken < .seconds(15) {
+                    let shot = try await display.screenshot(since: picture)
+                    image = (shot.jpeg, shot.pixels)
+                } else {
+                    image = try await display.screenshot()
+                }
+                screenCaptured = true
+            } else {
+                image = (Data(), [])
+            }
+            early = nil
+            let controls: [NativeControl]
+            if let indexed { controls = indexed } else { controls = await scan }
+            if firstLook { liveIndex.lookedFor() }
+            firstLook = false
             try Task.checkCancellation()
             guard revision == inputLane.revision else { continue }
             let context = state.summary + NativeControl.context(controls, display: display.bounds)
@@ -2062,6 +2232,7 @@ final class Session: ObservableObject {
             // Words waiting for the rest move to the command field rather than vanish under the assistant's voice.
             if endpoint.waitsForTheRest { settle(.draft(endpoint.finish())) }
             endpoint.cancel()
+            wordsCameToNothing()
             if CommandLine.value("--whisper") == nil {
                 voiceTurn = UUID()
                 voiceTask?.cancel()

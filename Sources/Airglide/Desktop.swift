@@ -54,6 +54,39 @@ struct Desktop {
         return try await Timings.captured(driver.captureScreen(displayID: id, expectedBounds: bounds), since: started)
     }
 
+    /// A screenshot taken while spoken words go on, for the model request they may become. No request is timed for it.
+    func screenshotAhead() async throws -> ScreenAhead {
+        try Task.checkCancellation()
+        guard driver.isScreenCaptureAuthorized() else {
+            throw UserIssue("Allow Screen Recording in System Settings, then reopen Airglide.")
+        }
+        return try await driver.captureAhead(displayID: id, expectedBounds: bounds)
+    }
+
+    /// The screenshot a request sends when one was taken ahead: that one while the screen still looks the same,
+    /// otherwise the new capture that told them apart. A capture that fails this way is taken again the usual way.
+    func screenshot(since ahead: ScreenAhead?) async throws -> (jpeg: Data, pixels: [UInt8], reused: Bool) {
+        guard let ahead, ahead.display == id, ahead.bounds == bounds else {
+            let shot = try await screenshot()
+            return (shot.jpeg, shot.pixels, false)
+        }
+        try Task.checkCancellation()
+        guard driver.isScreenCaptureAuthorized() else {
+            throw UserIssue("Allow Screen Recording in System Settings, then reopen Airglide.")
+        }
+        let started = ContinuousClock.now
+        let shot: (jpeg: Data, pixels: [UInt8], reused: Bool)
+        do {
+            shot = try await driver.capture(since: ahead)
+        } catch {
+            try Task.checkCancellation()
+            let fresh = try await screenshot()
+            return (fresh.jpeg, fresh.pixels, false)
+        }
+        _ = Timings.captured((shot.jpeg, shot.pixels), reused: shot.reused, since: started)
+        return shot
+    }
+
     @MainActor
     func perform(_ step: Action, for pid: pid_t) throws {
         try Task.checkCancellation()

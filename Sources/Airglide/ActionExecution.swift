@@ -789,6 +789,12 @@ protocol DesktopDriver: Sendable {
     func captureScreen(displayID: CGDirectDisplayID, expectedBounds: CGRect) async throws -> (jpeg: Data, pixels: [UInt8])
     /// The samples of one observation, each a thumbnail made the way `captureScreen` makes its own, so the two compare.
     func observationSampler(displayID: CGDirectDisplayID, expectedBounds: CGRect) -> ObservationSampler
+    /// A screenshot taken while the request it may be for is still being spoken, with what the next capture needs to
+    /// be made the same way.
+    func captureAhead(displayID: CGDirectDisplayID, expectedBounds: CGRect) async throws -> ScreenAhead
+    /// A new capture told apart from one taken ahead: the early picture when the screen still looks the same, otherwise
+    /// the new one, encoded only then.
+    func capture(since ahead: ScreenAhead) async throws -> (jpeg: Data, pixels: [UInt8], reused: Bool)
     /// The app that has the keyboard, where a posted key goes. It is not always the front app: a panel can hold the
     /// keyboard without making its app the front one. Nil when it cannot be told.
     @MainActor func keyboardFocusPID() -> pid_t?
@@ -818,6 +824,44 @@ extension DesktopDriver {
     /// A driver without a cheaper way samples with whole captures.
     func observationSampler(displayID: CGDirectDisplayID, expectedBounds: CGRect) -> ObservationSampler {
         { try await self.captureScreen(displayID: displayID, expectedBounds: expectedBounds).pixels }
+    }
+
+    /// A driver without a cheaper way takes whole captures, ahead and again.
+    func captureAhead(displayID: CGDirectDisplayID, expectedBounds: CGRect) async throws -> ScreenAhead {
+        let shot = try await captureScreen(displayID: displayID, expectedBounds: expectedBounds)
+        return ScreenAhead(jpeg: shot.jpeg, pixels: shot.pixels, display: displayID, bounds: expectedBounds)
+    }
+
+    func capture(since ahead: ScreenAhead) async throws -> (jpeg: Data, pixels: [UInt8], reused: Bool) {
+        let shot = try await captureScreen(displayID: ahead.display, expectedBounds: ahead.bounds)
+        return ahead.looksTheSame(as: shot.pixels) ? (ahead.jpeg, shot.pixels, true) : (shot.jpeg, shot.pixels, false)
+    }
+}
+
+/// A screenshot taken when spoken words began, for the model request they may become. The live driver keeps its
+/// capture filter with it, so the capture that tells whether the screen changed needs no new lookup.
+struct ScreenAhead: @unchecked Sendable {
+    let jpeg: Data
+    let pixels: [UInt8]
+    let display: CGDirectDisplayID
+    let bounds: CGRect
+    let taken: ContinuousClock.Instant
+    let filter: AnyObject?
+
+    init(jpeg: Data, pixels: [UInt8], display: CGDirectDisplayID, bounds: CGRect,
+         taken: ContinuousClock.Instant = .now, filter: AnyObject? = nil) {
+        self.jpeg = jpeg
+        self.pixels = pixels
+        self.display = display
+        self.bounds = bounds
+        self.taken = taken
+        self.filter = filter
+    }
+
+    /// True when no pixel of the new thumbnail differs from this picture's by more than the change check's threshold.
+    func looksTheSame(as other: [UInt8]) -> Bool {
+        !pixels.isEmpty && other.count == pixels.count
+            && PixelDiff.compute(before: pixels, after: other).changedPixels == 0
     }
 }
 
@@ -1017,12 +1061,39 @@ struct LiveDesktopDriver: DesktopDriver {
         let filter = try await Self.filter(displayID: displayID, expectedBounds: expectedBounds)
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter,
                                                                configuration: Self.configuration(for: expectedBounds))
+        return (try Self.encoded(image), Self.thumbnail(of: image))
+    }
+
+    func captureAhead(displayID: CGDirectDisplayID, expectedBounds: CGRect) async throws -> ScreenAhead {
+        let filter = try await Self.filter(displayID: displayID, expectedBounds: expectedBounds)
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter,
+                                                               configuration: Self.configuration(for: expectedBounds))
+        return ScreenAhead(jpeg: try Self.encoded(image), pixels: Self.thumbnail(of: image), display: displayID,
+                           bounds: expectedBounds, filter: filter)
+    }
+
+    /// One capture with the filter kept from the early picture. Its thumbnail decides; it is encoded only when the
+    /// screen changed, so a changed screen still costs one capture.
+    func capture(since ahead: ScreenAhead) async throws -> (jpeg: Data, pixels: [UInt8], reused: Bool) {
+        guard let filter = ahead.filter as? SCContentFilter, CGDisplayBounds(ahead.display) == ahead.bounds else {
+            let shot = try await captureScreen(displayID: ahead.display, expectedBounds: ahead.bounds)
+            return (shot.jpeg, shot.pixels, false)
+        }
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter,
+                                                               configuration: Self.configuration(for: ahead.bounds))
+        let pixels = Self.thumbnail(of: image)
+        if ahead.looksTheSame(as: pixels) { return (ahead.jpeg, pixels, true) }
+        return (try Self.encoded(image), pixels, false)
+    }
+
+    /// The JPEG a model is sent, with the encode marked for the request's timings.
+    private static func encoded(_ image: CGImage) throws -> Data {
         let encodeStarted = ContinuousClock.now
         guard let data = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else {
             throw UserIssue("Unable to encode screen.")
         }
         Timings.encoded(since: encodeStarted)
-        return (data, Self.thumbnail(of: image))
+        return data
     }
 
     /// Samples are captured at the screenshot's size and shrunk the same way, so a sample of an unchanged screen

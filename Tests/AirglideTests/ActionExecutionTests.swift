@@ -192,6 +192,56 @@ final class ActionExecutionTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testScreenshotTakenWhileSpeakingIsSentWhenTheScreenStillLooksTheSame() async throws {
+        let driver = MockDesktopDriver()
+        driver.frames = [blankFrame(40), blankFrame(40)]
+        let desktop = Desktop(id: 1, bounds: testBounds, driver: driver)
+        let ahead = try await desktop.screenshotAhead()
+        XCTAssertEqual(driver.fullCaptures, 1)
+        let shot = try await desktop.screenshot(since: ahead)
+        XCTAssertTrue(shot.reused)
+        XCTAssertEqual(shot.jpeg, ahead.jpeg)
+        XCTAssertEqual(driver.fullCaptures, 2, "One capture tells whether the screen changed.")
+    }
+
+    @MainActor
+    func testScreenshotTakenWhileSpeakingIsReplacedWhenTheScreenChanged() async throws {
+        let driver = MockDesktopDriver()
+        var changed = blankFrame(40)
+        paintRect(in: &changed, x: 10, y: 10, w: 4, h: 2, value: 200)
+        driver.frames = [blankFrame(40), changed]
+        let desktop = Desktop(id: 1, bounds: testBounds, driver: driver)
+        let ahead = try await desktop.screenshotAhead()
+        let shot = try await desktop.screenshot(since: ahead)
+        XCTAssertFalse(shot.reused, "Eight changed pixels of the thumbnail are a changed screen.")
+        XCTAssertEqual(shot.pixels, changed)
+        XCTAssertEqual(driver.fullCaptures, 2, "The capture that told them apart is the one sent.")
+    }
+
+    @MainActor
+    func testScreenshotTakenForAnotherDisplayIsNeverSent() async throws {
+        let driver = MockDesktopDriver()
+        let desktop = Desktop(id: 1, bounds: testBounds, driver: driver)
+        let elsewhere = ScreenAhead(jpeg: Data([0xFF, 0xD8, 0x00]), pixels: blankFrame(40), display: 2, bounds: testBounds)
+        let shot = try await desktop.screenshot(since: elsewhere)
+        XCTAssertFalse(shot.reused)
+        XCTAssertNotEqual(shot.jpeg, elsewhere.jpeg)
+        let none = try await desktop.screenshot(since: nil)
+        XCTAssertFalse(none.reused)
+    }
+
+    func testOnlyAnUnchangedThumbnailLooksTheSame() {
+        let ahead = ScreenAhead(jpeg: Data([1]), pixels: blankFrame(40), display: 1, bounds: testBounds)
+        XCTAssertTrue(ahead.looksTheSame(as: blankFrame(40)))
+        XCTAssertTrue(ahead.looksTheSame(as: blankFrame(52)), "A change within the threshold of 12 is noise.")
+        var one = blankFrame(40)
+        one[500] = 53
+        XCTAssertFalse(ahead.looksTheSame(as: one), "One pixel past the threshold is a change.")
+        XCTAssertFalse(ahead.looksTheSame(as: []))
+        XCTAssertFalse(ScreenAhead(jpeg: Data([1]), pixels: [], display: 1, bounds: testBounds).looksTheSame(as: []))
+    }
+
     func testInputValidationAndKeyMapping() throws {
         XCTAssertEqual(DesktopKeyCode.code(for: "left"), 123)
         XCTAssertEqual(DesktopKeyCode.code(for: "W"), 13)
