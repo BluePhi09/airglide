@@ -53,48 +53,46 @@ https://github.com/user-attachments/assets/65cf0de7-9e23-48e2-8612-95cf951802ec
 
 [Airglide-Windows.zip](https://github.com/castor639/airglide/releases/download/windows-v0.1.1/Airglide-Windows.zip) is a portable build for x64 windows 10 (2004 or later) and windows 11. unzip it and run `Airglide.exe`. setup and known limits are in the [release notes](https://github.com/castor639/airglide/releases/tag/windows-v0.1.1), and the source is in [Windows](Windows). every request in these clips is spoken, and each clip is one continuous take at real speed, recorded with 0.1.1.
 
-the mouse pointer doesn't show in these recordings because windows hides it on a vm with no mouse attached. the clicks are real.
-
 <details>
-<summary><b>full demo</b> · about 68 seconds, one take at real speed, every request spoken</summary>
+<summary><b>full demo</b> · about eighty seconds in one take, every request spoken, one "allow once" to close a tab</summary>
 
 VIDEO-URL-PLACEHOLDER: full demo
 
 </details>
 <details>
-<summary><b>voice</b> · CAPTION-PLACEHOLDER</summary>
+<summary><b>voice</b> · it answers on screen, turns the answer red, makes it bigger, clears it and opens calculator</summary>
 
 VIDEO-URL-PLACEHOLDER: voice
 
 </details>
 <details>
-<summary><b>charts</b> · CAPTION-PLACEHOLDER</summary>
+<summary><b>charts</b> · a bar chart from five spoken numbers, then a pie chart, a donut chart and a bar chart again</summary>
 
 VIDEO-URL-PLACEHOLDER: charts
 
 </details>
 <details>
-<summary><b>email drafts</b> · CAPTION-PLACEHOLDER</summary>
+<summary><b>email drafts</b> · it makes a bar chart and a pie chart, drafts it to an example.com address as an unsent .eml and opens the folder in file explorer</summary>
 
 VIDEO-URL-PLACEHOLDER: email drafts
 
 </details>
 <details>
-<summary><b>vector clock</b> · CAPTION-PLACEHOLDER</summary>
+<summary><b>vector clock</b> · it draws a clock, sets it to 10:10, adds fine ticks and saves it as meridian</summary>
 
 VIDEO-URL-PLACEHOLDER: vector clock
 
 </details>
 <details>
-<summary><b>app control</b> · CAPTION-PLACEHOLDER</summary>
+<summary><b>diagrams</b> · it starts a live diagram, adds four parts as you speak and saves a png</summary>
 
-VIDEO-URL-PLACEHOLDER: app control
+VIDEO-URL-PLACEHOLDER: diagrams
 
 </details>
 <details>
-<summary><b>diagrams</b> · CAPTION-PLACEHOLDER</summary>
+<summary><b>app control</b> · it switches to edge, scrolls, opens a new tab, closes it after one "allow once", then opens calculator and adds 2 and 2</summary>
 
-VIDEO-URL-PLACEHOLDER: diagrams
+VIDEO-URL-PLACEHOLDER: app control
 
 </details>
 
