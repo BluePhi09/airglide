@@ -12,6 +12,8 @@ static class ChartChecks
     [DllImport("user32")] static extern nint SendMessageW(nint window, int message, nint wide, nint low);
     [DllImport("user32")] static extern bool SetForegroundWindow(nint window);
     [DllImport("user32")] static extern nint GetForegroundWindow();
+    [DllImport("user32")] static extern bool IsWindowVisible(nint window);
+    [DllImport("user32")] static extern bool IsIconic(nint window);
     const int WM_SETTEXT = 0x000C, EM_SETSEL = 0x00B1;
 
     static List<Window> Charts() =>
@@ -239,6 +241,60 @@ static class ChartChecks
             bar.Dispose();
             Tools.OutputFolder = output;
             try { Directory.Delete(folder, true); } catch (IOException) { }
+        }
+    }
+    [Check]
+    static async Task ASpokenChartIsSummarizedInNotepadWithoutAModel()
+    {
+        var before = Process.GetProcessesByName("notepad").Select(app => app.Id).ToHashSet();
+        var bar = new Bar(new());
+        string folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "airglide-summary-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        string? output = Tools.OutputFolder;
+        Tools.OutputFolder = folder;
+        List<Process> Opened() => Process.GetProcessesByName("notepad").Where(app => !before.Contains(app.Id)).ToList();
+        try
+        {
+            var session = bar.Session;
+            bar.Display.Screen = Forms.Screen.PrimaryScreen!.Bounds;
+            async Task Say(string words)
+            {
+                bar.Submit(words, true);
+                await Checks.Until(() => session.Pending != null || !session.Running, 15000);
+                await Task.Delay(200);
+            }
+            await Say("Write a summary in Notepad.");
+            Checks.Check(session.Settings == null && session.Status == ChartSummary.NoChart && Opened().Count == 0,
+                "Asking for a summary before any chart says to make one first (" + session.Status + ")");
+            await Say("Make a bar chart with Live 2, Fixture 44, Partial 20, Reference 3, Blocked 1.");
+            await Say("Write a summary in Notepad.");
+            nint window = 0;
+            string text = "";
+            await Checks.Until(() =>
+            {
+                foreach (var app in Opened())
+                {
+                    app.Refresh();
+                    if (app.MainWindowHandle == 0) continue;
+                    window = app.MainWindowHandle;
+                    text = ActionExecutionChecks.NotepadText(window);
+                }
+                return text.Length > 0;
+            }, 8000);
+            const string summary = "Overview\r\n\r\nFive values add up to 70.\r\nHighest: Fixture, 44 (63%).\r\nLowest: Blocked, 1 (1%).\r\n" +
+                "Average: 14.\r\nIn order: Fixture 44, Partial 20, Reference 3, Live 2, Blocked 1.";
+            Checks.Check(session.Pending == null && session.Reply?.Text == "Opened Overview in Notepad" && text == summary &&
+                window != 0 && IsWindowVisible(window) && !IsIconic(window),
+                $"Without a model the chart's summary is written into a Notepad window that shows it ({session.Reply?.Text ?? session.Status}" +
+                $" · {(window != 0 && GetForegroundWindow() == window ? "Notepad in front" : "Notepad not in front")} · {text.ReplaceLineEndings(" / ")})");
+        }
+        finally
+        {
+            foreach (var view in Charts()) view.Close();
+            bar.Dispose();
+            foreach (var app in Opened())
+                try { app.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            Tools.OutputFolder = output;
+            try { await Task.Delay(300); Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 }
