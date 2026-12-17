@@ -50,7 +50,7 @@ public class SessionExecutionTests
         session.Approve();
         await worker.Settled(desktop.Clock);
         Assert.Equal(new[] { "Hello there" }, desktop.Field.Inserted);
-        Assert.Equal("Edited Notes", session.Reply?.Text);
+        Assert.Equal("Typed “Hello there” in Notes", session.Reply?.Text);
 
         session.Submit("type Again");
         worker = session.Current;

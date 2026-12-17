@@ -703,7 +703,7 @@ static class SessionDesktopChecks
             await Done(session);
             if (session.Pending != null) session.Approve();
             await Done(session);
-            Checks.Check(ActionExecutionChecks.NotepadText(window) == "fresh" && session.Reply?.Text.StartsWith("Edited") == true,
+            Checks.Check(ActionExecutionChecks.NotepadText(window) == "fresh" && session.Reply?.Text == "Typed “fresh” in Notepad",
                 "An allowed edit replaces exactly the reviewed selection ("+(session.Reply?.Text ?? session.Status)+")");
         }
         finally

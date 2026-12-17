@@ -31,7 +31,7 @@ public sealed class SelectionImportTests
         var tools = new ProductivityTools();
         string reply = await SelectionImport.Contacts.Load(
             "Chen, Andrew\t andrew.chen@example.test \r\nLeah Brooks\tleah.brooks@example.test\n\n", tools, NoChart);
-        Assert.Equal("Loaded 2 local rows for this task.", reply);
+        Assert.Equal("Read 2 contacts from the selection", reply);
         Assert.Equal(new MailContact("Chen, Andrew", "andrew.chen@example.test", null), tools.Contacts[0]);
 
         var issue = await Assert.ThrowsAsync<UserIssue>(() => SelectionImport.Contacts.Load(
@@ -116,7 +116,7 @@ public sealed class SelectionImportTests
     public async Task RecipeAndChartHandTheSelectionOn()
     {
         var tools = new ProductivityTools();
-        Assert.Equal("Loaded the selection. Ask to extract the ingredients.",
+        Assert.Equal("Read the recipe from the selection. Say “list all the ingredients” to list them",
             await SelectionImport.Recipe.Load("2 cups flour\n4 ripe pears", tools, NoChart));
         Assert.Equal("Selected recipe", tools.RecipeTitle);
         Assert.Equal("2 cups flour\n4 ripe pears", tools.RecipeSourceText);

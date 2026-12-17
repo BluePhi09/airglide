@@ -323,7 +323,10 @@ sealed class Studio : IDisposable
                 ExportStatus = new ExportJobStatus.Completed(report);
                 Publish();
                 string folder = OutputDirectory == null ? "Airglide" : Path.GetFileName(Path.GetDirectoryName(report.Url) ?? "");
-                return $"Saved {folder}{Path.DirectorySeparatorChar}{Path.GetFileName(report.Url)} · {report.Summary}";
+                Timings.Detail(report.Duration.ToString("0.00", CultureInfo.InvariantCulture) + "s, " +
+                    (report.HasVideo ? $"{report.VideoWidth}x{report.VideoHeight}" : "no video") + (report.HasAudio ? ", audio ok" : ", no audio track"),
+                    $"{folder}{Path.DirectorySeparatorChar}{Path.GetFileName(report.Url)}");
+                return Wording.MovieSaved(report.Title);
             case "verifyExport":
                 if (Exported == null) throw new UserIssue("Export the sequence first.");
                 var verified = await VerifyExport(Exported, Math.Max(0, Duration - State.Start), LastExportReport?.CanceledPriorTitle, token);
@@ -343,7 +346,7 @@ sealed class Studio : IDisposable
         {
             if (history.Count == 0) throw new UserIssue("Nothing to undo.");
             updated = history[^1];
-            message = "Undid last edit";
+            message = Wording.EditUndone;
         }
         else updated = State.Apply(edit, Duration, out message);
         byte[] image = await Frame(clip, updated, token);

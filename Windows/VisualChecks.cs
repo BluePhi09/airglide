@@ -170,7 +170,7 @@ static class VisualChecks
                 Near(image, node.Frame.MinX * 1.5, node.Frame.MidY * 1.5, node.ColorHex, 70) &&
                 Near(image, node.Frame.MaxX * 1.5 - 1, node.Frame.MidY * 1.5, node.ColorHex, 70));
             Checks.Check((image.Width, image.Height) == (1440, 840) && parts && tools.Diagram.Nodes.Count == 5 &&
-                reply.Contains("5 nodes") && reply.EndsWith(".png."), "Diagram draws each of its five parts and saves a 1440 × 840 PNG");
+                reply == "Saved the diagram as a picture" && tools.LastArtifactURL!.EndsWith(".png"), "Diagram draws each of its five parts and saves a 1440 × 840 PNG");
 
             await tools.Perform("revise diagram node Model to Model inference", display);
             await tools.Perform("stop drawing", display);
@@ -306,7 +306,7 @@ static class VisualChecks
             Keep("capture.png", File.ReadAllBytes(captured.Url));
             Note($"Capture: {reply}");
             Checks.Check(captured.PixelSize == expected.Size && (image.Width, image.Height) == ((int)expected.Width, (int)expected.Height) &&
-                captured.DisplayID == SystemDisplays.Id(screen.DeviceName) && reply.Contains($"{image.Width}×{image.Height}"),
+                captured.DisplayID == SystemDisplays.Id(screen.DeviceName) && reply == "Saved a draft email to Leah with the screenshot",
                 "Region capture is cropped to the requested part of the display");
             Checks.Check(Near(image, image.Width / 2, image.Height / 2, "#FF00C8", 12), "A window that holds a result stays in the capture");
             Checks.Check(tools.LastDraft is { IsSent: false, Recipient: "Leah", IsNewAttachment: true } draft &&
@@ -483,7 +483,8 @@ static class VisualChecks
             await Spoken(session, "Draw a clock.", SaveHere);
             string reply = session.Reply?.Text ?? session.Status;
             var view = DrawingWindow("Untitled.svg*");
-            Checks.Check(reply.StartsWith("Drew editable clock (17 objects, 12 numerals)") && view != null && !view.IsActive && !view.ShowActivated &&
+            Checks.Check(reply == "Drew a clock" && session.Current.Editor.Vector.InspectClock() is { IndividualObjectCount: 17, NumeralCount: 12 } &&
+                view != null && !view.IsActive && !view.ShowActivated &&
                 view.WindowState == WindowState.Normal, $"“Draw a clock” opens one clock window that leaves the keyboard alone ({reply})");
             nint handle = new WindowInteropHelper(view!).Handle;
             await Look(view!, new(675, 675), bar.Display, "drawing-clock-drawn.png");
@@ -491,7 +492,8 @@ static class VisualChecks
             await Spoken(session, "Set the clock to 10:10.");
             reply = session.Reply?.Text ?? session.Status;
             var drawing = session.Current.Tools.Shown(LiveDrawingKind.Clock)!;
-            Checks.Check(reply == "Set clock hands (hour 305.0°, minute 60.0°, second 0.0°) · Untitled.svg*" && DrawingWindow("Untitled.svg*") == view &&
+            Checks.Check(reply == "Set the clock to 10:10" && session.Current.Editor.Vector.InspectClock() is { HourAngleDegrees: 305, MinuteAngleDegrees: 60,
+                SecondAngleDegrees: 0 } && DrawingWindow("Untitled.svg*") == view &&
                 new WindowInteropHelper(view!).Handle == handle && drawing.Title == "Untitled.svg*",
                 $"“Set the clock to 10:10” changes the clock in the same window ({reply})");
 
@@ -517,7 +519,7 @@ static class VisualChecks
             await Spoken(session, "Save the clock as meridian.");
             reply = session.Reply?.Text ?? session.Status;
             string saved = Path.Combine(folder, "Meridian.svg");
-            Checks.Check(reply.StartsWith("Saved Meridian.svg (675x675 pt, 17 objects, 12 numerals)") && File.Exists(saved) &&
+            Checks.Check(reply == "Saved the clock as Meridian" && File.Exists(saved) && VectorDocument.ReopenAndVerify(saved).ObjectIDs.Count == 17 &&
                 DrawingWindow("Meridian.svg") == view && VectorDocument.ReopenAndVerify(saved).SecondHandRotation == 0,
                 $"Saving the clock writes its SVG and the same window takes the file's name ({reply})");
         }
@@ -551,7 +553,7 @@ static class VisualChecks
             string reply = session.Reply?.Text ?? session.Status;
             var view = DrawingWindow("Live Discussion");
             var worker = session.Current;
-            Checks.Check(reply == "Live diagram active (Live Discussion)." && view != null && !view.IsActive,
+            Checks.Check(reply == "Started a live diagram" && view != null && !view.IsActive,
                 $"“Draw what we talk about” opens the diagram window at once, without taking the keyboard ({reply})");
             // Where the first two nodes will go, worked out on a copy before they exist.
             var planned = worker.Visual.Diagram with { };
@@ -569,7 +571,8 @@ static class VisualChecks
             await Spoken(session, "Add to diagram: speech under voice control.");
             reply = session.Reply?.Text ?? session.Status;
             var nodes = worker.Visual.Diagram.Nodes;
-            Checks.Check(reply == "Updated live diagram (rev 1, 2 nodes, 1 edges)." && DrawingWindow("Live Discussion") == view &&
+            Checks.Check(reply == "Added speech under voice control" && worker.Visual.Diagram is { Revision: 1, Edges.Count: 1 } &&
+                DrawingWindow("Live Discussion") == view &&
                 nodes.Select(node => node.Frame).SequenceEqual(places), $"Adding to the diagram changes the same window ({reply})");
             var held = Held(view!);
             Checks.Check((held.Width, held.Height) == (1440, 840) && nodes.All(node =>
@@ -586,7 +589,8 @@ static class VisualChecks
             int differing = 0;
             for (int i = 0; i < exported.Rgba.Length && exported.Rgba.Length == held.Rgba.Length; i++)
                 if (Math.Abs(exported.Rgba[i] - held.Rgba[i]) > 2) differing++;
-            Checks.Check(reply.StartsWith("Exported diagram (2 nodes, rev 1) to Live-Diagram-") && (exported.Width, exported.Height) == (held.Width, held.Height) &&
+            Checks.Check(reply == "Saved the diagram as a picture" && Path.GetFileName(worker.Visual.LastArtifactURL!).StartsWith("Live-Diagram-") &&
+                (exported.Width, exported.Height) == (held.Width, held.Height) &&
                 differing <= exported.Rgba.Length / 1000 && DrawingWindow("Live Discussion") == view,
                 $"The exported PNG is the picture the window shows ({differing} differing values)");
 

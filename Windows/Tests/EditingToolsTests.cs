@@ -196,8 +196,9 @@ public class EditingToolsTests : IDisposable
             Assert.Empty(Directory.GetFiles(tempDir, ".*.mp4"));
 
             string exportReply = await tools.Perform("Let's export this and title it I Love Me", display);
-            Assert.Contains("I Love Me.mp4", exportReply);
-            Assert.Contains("replaced canceled \"Premature Draft\"", exportReply);
+            Assert.Equal("Saved the movie as I Love Me", exportReply);
+            Assert.Equal("I Love Me.mp4", Path.GetFileName(tools.Studio.LastExportReport?.Url));
+            Assert.Equal("Premature Draft", tools.Studio.LastExportReport?.CanceledPriorTitle);
             Assert.False(File.Exists(Path.Combine(tempDir, "Sequence.mp4")));
             var report = Assert.IsType<ExportReport>(tools.Studio.LastExportReport);
             Assert.True(report.IsPlayable);
@@ -290,12 +291,14 @@ public class EditingToolsTests : IDisposable
         var tools = new EditingTools(tempDir) { SecondsHandStepInterval = TimeSpan.FromMilliseconds(10) };
 
         string squareReply = await tools.Perform("Make a new square document 675", display);
-        Assert.Contains("675x675", squareReply);
+        Assert.Equal("Made a new square document", squareReply);
+        Assert.Equal((675.0, 675.0), (tools.Vector.InspectClock().Width, tools.Vector.InspectClock().Height));
 
         string drawReply = await tools.Perform("Could you draw a clock", display);
-        Assert.Contains("12 numerals", drawReply);
+        Assert.Equal("Drew a clock", drawReply);
+        Assert.Equal(12, tools.Vector.InspectClock().NumeralCount);
 
-        await tools.Perform("Set clock to 11:08", display);
+        Assert.Equal("Set the clock to 11:08", await tools.Perform("Set clock to 11:08", display));
         var inspection = tools.Vector.InspectClock();
         Assert.True(inspection.IsSquare);
         Assert.Equal(12, inspection.NumeralCount);
@@ -305,7 +308,8 @@ public class EditingToolsTests : IDisposable
 
         // Save and verify reopened SVG
         string saveReply = await tools.Perform("Save clock as Swiss Railway Clock", display);
-        Assert.Contains("Swiss Railway Clock.svg", saveReply);
+        Assert.Equal("Saved the clock as Swiss Railway Clock", saveReply);
+        Assert.Equal("Swiss Railway Clock.svg", Path.GetFileName(tools.Vector.SavedURL));
         Assert.False(tools.Vector.IsModified);
 
         // Add fine ticks and run 9 timed seconds-hand edits
@@ -313,7 +317,7 @@ public class EditingToolsTests : IDisposable
         Assert.Equal(60, tools.Vector.InspectClock().FineTickCount);
 
         string moveReply = await tools.Perform("Can you move the seconds hand?", display);
-        Assert.Contains("9 steps", moveReply);
+        Assert.Equal("Moved the seconds hand 9 seconds", moveReply);
         Assert.True(tools.Vector.IsModified);
         Assert.EndsWith("*", tools.Vector.DisplayTitle);
         Assert.Equal("second-hand", tools.Vector.State.SelectedID);
@@ -321,7 +325,7 @@ public class EditingToolsTests : IDisposable
 
         // Reopen saved file separately -> reports unsaved local edits honestly
         string verifyReply = await tools.Perform("Reopen clock", display);
-        Assert.Contains("local document has newer unsaved edits", verifyReply);
+        Assert.Equal("Reopened Swiss Railway Clock.svg, and the clock has newer changes", verifyReply);
 
         // Cancellation during timed movement stops promptly and preserves modified marker & selection
         tools.SecondsHandStepInterval = TimeSpan.FromMilliseconds(80);

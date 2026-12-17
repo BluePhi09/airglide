@@ -70,7 +70,7 @@ sealed class Timings : IDisposable
         public TimeSpan At;
         public Guid? Worker;
         public TimeSpan? Transcript, Task, Plan, Review, Asking, Action, End;
-        public string? Route, ActionKind, Outcome;
+        public string? Route, ActionKind, Outcome, Detail;
         public int Reviews, Approvals, Actions;
         public TimeSpan Waited;
         public readonly List<ModelCall> Calls = new();
@@ -352,6 +352,20 @@ sealed class Timings : IDisposable
         return string.Join(' ', fields);
     }
 
+    /// What the reply of the request whose task runs here leaves out, such as a clock's hand angles or the name of a
+    /// file, written as detail= on its reply line. Words a person chose, such as a label or a name, go in `words` and
+    /// are written only with --timings-text. Without a recorder, or outside a timed task, nothing is kept.
+    public static void Detail(string detail, string? words = null)
+    {
+        if (flow.Value is not { } timed) return;
+        var recorder = timed.Recorder;
+        lock (recorder.gate)
+        {
+            string note = recorder.Text && !string.IsNullOrEmpty(words) ? detail + " · " + words : detail;
+            timed.Request.Detail = timed.Request.Detail == null ? note : timed.Request.Detail + " | " + note;
+        }
+    }
+
     /// A review is on screen. Each one is a line; the summary keeps the first.
     public void Review(Guid worker)
     {
@@ -490,7 +504,8 @@ sealed class Timings : IDisposable
         request.Outcome = outcome;
         if (request.Worker is { } worker && working.TryGetValue(worker, out var bound) && bound == request) working.Remove(worker);
         string fields = outcome == "reply" ? $"chars={words?.Length ?? 0}" : $"outcome={outcome}";
-        Line(now, request, outcome == "reply" ? "reply" : "end", fields + (words != null ? Words("text", words) : ""));
+        Line(now, request, outcome == "reply" ? "reply" : "end", fields + (words != null ? Words("text", words) : "") +
+            (request.Detail is { } detail ? " detail=" + JsonSerializer.Serialize(detail, Quoted) : ""));
         Write(Stamp(now) + " " + Summary(request));
     }
 

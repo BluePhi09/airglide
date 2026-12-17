@@ -190,7 +190,7 @@ public class FocusAfterReviewTests
         var (session, desktop, _) = Make();
         await Drive(session, desktop, "type hello world", spoken: false);
         Assert.Equal(new[] { "restore 7", "read field", "review", "restore 7", "read", "insert hello world" }, From(desktop, "restore"));
-        Assert.Equal("Edited Notepad", session.Reply?.Text);
+        Assert.Equal("Typed “hello world” in Notepad", session.Reply?.Text);
     });
 
     [Fact]

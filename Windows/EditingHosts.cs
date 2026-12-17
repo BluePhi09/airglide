@@ -90,7 +90,7 @@ static class EditingHostsChecks
             EditingPictures.Save(face, "editing-clock");
             EditingPictures.Note($"Clock: SVG of {new FileInfo(vector).Length:N0} bytes with {svg.Elements().Count()} objects, drawn at {face.PixelWidth}x{face.PixelHeight} px");
             var second = svg.Elements().First(node => (string?)node.Attribute("id") == "second-hand");
-            Checks.Check(moved.StartsWith("Moved seconds hand 3 steps to 18.0°") && svg.Name.LocalName == "svg" && svg.Elements().Count() == 17 &&
+            Checks.Check(moved == "Moved the seconds hand 3 seconds" && svg.Name.LocalName == "svg" && svg.Elements().Count() == 17 &&
                 (string?)second.Attribute("data-rotation") == "18.00" && (string?)svg.Attribute("width") == "675.00",
                 "The clock is saved as SVG text with every hand an object of its own → " + clock);
         }

@@ -112,7 +112,8 @@ abstract record ConversationTool
                 if (!SelectionImport.IsEmail(address)) throw new UserIssue("Specify one recipient email address.");
                 var draft = worker.Tools.DraftChart(address);
                 desktop.Reveal(draft.DraftURL);
-                message = $"Saved unsent chart draft for {draft.Recipient} in {Path.GetFileName(draft.DraftURL)}.";
+                Timings.Detail($"unsent draft {Path.GetFileName(draft.DraftURL)}");
+                message = Wording.ChartDrafted(draft.Recipient);
                 break;
             case Productivity { Descriptor: var descriptor }:
                 if (descriptor.BlocksExternalTransmission) throw new UserIssue(descriptor.Summary);

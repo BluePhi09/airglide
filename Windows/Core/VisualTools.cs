@@ -435,6 +435,9 @@ sealed partial class VisualTools
 
     public static bool Accepts(string input) => VisualIntent.Parse(input) != null;
 
+    // A portrait or reference with no subject named keeps the placeholder "Subject", which a reply leaves out.
+    static string? Named(string subject) => subject.Trim() is { Length: > 0 } named && named != "Subject" ? named : null;
+
     public void RegisterQuotedAttachmentHash(string sha256Hex) => quotedAttachmentHashes.Add(sha256Hex);
 
     public async Task<string> Perform(string input, DesktopDisplay display, CancellationToken token = default)
@@ -462,10 +465,15 @@ sealed partial class VisualTools
             {
                 var captured = await CaptureRegion(capture.Rect, display, 1, token);
                 string size = $"{(int)captured.PixelSize.Width}×{(int)captured.PixelSize.Height}";
-                if (capture.Recipient == null) return $"Captured {size} region to {Path.GetFileName(captured.Url)}.";
+                if (capture.Recipient == null)
+                {
+                    Timings.Detail($"{size} pixels to {Path.GetFileName(captured.Url)}");
+                    return Wording.Screenshot;
+                }
                 var draft = TransferCaptureToDraft(captured, capture.Recipient, RouteOverlay?.Title ?? "Captured chart",
                     capture.Body ?? "Attached captured region for review.", token);
-                return $"Captured {size} region and saved unsent draft for {draft.Recipient} at {Path.GetFileName(draft.DraftURL)}.";
+                Timings.Detail($"{size} pixels to {Path.GetFileName(captured.Url)}, unsent draft {Path.GetFileName(draft.DraftURL)}");
+                return Wording.ScreenshotDrafted(draft.Recipient);
             }
 
             case VisualIntent.TransferLastCaptureToMail transfer:
@@ -473,16 +481,18 @@ sealed partial class VisualTools
                 if (LastCapture == null) throw new UserIssue("Capture a screen region before transferring it to a Mail draft.");
                 var draft = TransferCaptureToDraft(LastCapture, transfer.Recipient, RouteOverlay?.Title ?? "Captured chart",
                     transfer.Body ?? "Attached captured region for review.", token);
-                return $"Saved unsent draft for {draft.Recipient} at {Path.GetFileName(draft.DraftURL)} (inline image verified, not sent).";
+                Timings.Detail($"unsent draft {Path.GetFileName(draft.DraftURL)}, inline image verified");
+                return Wording.ScreenshotDrafted(draft.Recipient);
             }
 
             case VisualIntent.RecordRegionVideo record:
             {
                 var result = await RecordRegionVideo(record.Rect, record.Duration, display, record.Recipient, "Region recording", token);
                 string measured = result.Clip.MeasuredDuration.ToString("0.00", CultureInfo.InvariantCulture);
-                return result.Draft != null
-                    ? $"Recorded {measured}s clip ({result.Clip.FileSizeBytes} bytes) and saved unsent draft for {result.Draft.Recipient} at {Path.GetFileName(result.Draft.DraftURL)}."
-                    : $"Recorded {measured}s clip ({result.Clip.FileSizeBytes} bytes) to {Path.GetFileName(result.Clip.Url)}.";
+                Timings.Detail($"{measured}s clip, {result.Clip.FileSizeBytes} bytes, {Path.GetFileName(result.Clip.Url)}" +
+                    (result.Draft != null ? $", unsent draft {Path.GetFileName(result.Draft.DraftURL)}" : ""));
+                return result.Draft != null ? Wording.RecordedDrafted(result.Clip.MeasuredDuration, result.Draft.Recipient)
+                    : Wording.Recorded(result.Clip.MeasuredDuration);
             }
 
             case VisualIntent.StartLiveDiagram start:
@@ -494,50 +504,60 @@ sealed partial class VisualTools
             case VisualIntent.AddDiagramTopic topic:
             {
                 var rev = IngestDiscussionTopic(topic.Label, topic.Parent, null, topic.IsSummary, token);
-                return $"Updated live diagram (rev {rev.Revision}, {Diagram.Nodes.Count} nodes, {Diagram.Edges.Count} edges).";
+                Timings.Detail($"rev {rev.Revision}, {Diagram.Nodes.Count} nodes, {Diagram.Edges.Count} edges");
+                string label = topic.Label.Trim();
+                if (!rev.AddedNodes.Contains(LiveDiagram.NodeID(label))) return Wording.DiagramUpdated(label);
+                return topic.IsSummary ? Wording.DiagramSummary(label) : Wording.DiagramAdded(label, topic.Parent?.Trim());
             }
 
             case VisualIntent.ReviseDiagramTopic revise:
             {
                 var rev = Diagram.ReviseNode(revise.From, revise.To);
-                return $"Revised diagram node \"{revise.From}\" to \"{revise.To}\" (rev {rev.Revision}).";
+                Timings.Detail($"rev {rev.Revision}");
+                return Wording.DiagramRenamed(revise.From, revise.To);
             }
 
             case VisualIntent.ExportDiagram export:
             {
                 string url = ExportDiagram(export.Format, token);
-                return $"Exported diagram ({Diagram.Nodes.Count} nodes, rev {Diagram.Revision}) to {Path.GetFileName(url)}.";
+                Timings.Detail($"{Diagram.Nodes.Count} nodes, rev {Diagram.Revision}, {Path.GetFileName(url)}");
+                return export.Format == DiagramExportFormat.Png ? Wording.DiagramPicture : Wording.DiagramExcalidraw;
             }
 
             case VisualIntent.CountdownReference countdown:
             {
                 var snapshot = await RunCountdownAndCaptureReference(countdown.Subject, countdown.Seconds, countdown.Region, display, null, token);
-                return $"Captured reference for {snapshot.Subject} ({(int)snapshot.PixelSize.Width}×{(int)snapshot.PixelSize.Height}) after {snapshot.CountdownSeconds}s countdown.";
+                Timings.Detail($"{(int)snapshot.PixelSize.Width}×{(int)snapshot.PixelSize.Height} pixels after a {snapshot.CountdownSeconds}s countdown");
+                return Wording.Reference(Named(snapshot.Subject));
             }
 
             case VisualIntent.DrawPortrait draw:
             {
                 string url = DrawPortrait(draw.Subject, PortraitFeature.BasePortrait, token);
-                return $"Drew freehand portrait of {Portrait.Subject} ({Portrait.Features.Count} layers) at {Path.GetFileName(url)}.";
+                Timings.Detail($"{Portrait.Features.Count} layers, {Path.GetFileName(url)}");
+                return Wording.PortraitDrawn(Named(Portrait.Subject));
             }
 
             case VisualIntent.RevisePortrait revise:
             {
                 string url = RevisePortrait(revise.Add.Select(PortraitFeature.Preset).ToList(), revise.Remove, token);
-                return $"Revised portrait of {Portrait.Subject} (rev {Portrait.Revision}, {Portrait.Features.Count} layers, {Portrait.Annotations.Count} persistent notes) at {Path.GetFileName(url)}.";
+                Timings.Detail($"rev {Portrait.Revision}, {Portrait.Features.Count} layers, {Portrait.Annotations.Count} notes, {Path.GetFileName(url)}");
+                return Wording.PortraitChanged(Named(Portrait.Subject));
             }
 
             case VisualIntent.UndoPortrait:
             {
                 if (!Portrait.UndoDrawing()) throw new UserIssue("No earlier portrait revision to undo.");
                 string url = RenderPortraitArtifacts();
-                return $"Undid last portrait revision (rev {Portrait.Revision}) at {Path.GetFileName(url)}.";
+                Timings.Detail($"rev {Portrait.Revision}, {Path.GetFileName(url)}");
+                return Wording.PortraitUndone;
             }
 
             case VisualIntent.AddAnnotation annotation:
             {
                 var item = AddAnnotation(annotation.Text, annotation.Kind, token);
-                return $"Saved {item.Kind.ToString().ToLowerInvariant()} annotation ({Portrait.Annotations.Count} total).";
+                Timings.Detail($"{Portrait.Annotations.Count} notes in all");
+                return Wording.NoteAdded(item.Kind);
             }
 
             case VisualIntent.StopAnnotationCapture:
@@ -567,7 +587,7 @@ sealed partial class VisualTools
     {
         RouteOverlay = null;
         LastValidation = null;
-        return "Cleared route overlay.";
+        return Wording.RouteCleared;
     }
 
     // Region capture, recording and controlled transfer to a draft
@@ -645,13 +665,15 @@ sealed partial class VisualTools
     public string StartLiveDiagram(string? title = null)
     {
         Diagram.Start(title);
-        return $"Live diagram active ({Diagram.Title}).";
+        Timings.Detail("live diagram", Diagram.Title);
+        return Wording.DiagramStarted;
     }
 
     public string StopLiveDiagram()
     {
         Diagram.Stop();
-        return $"Stopped live diagram drawing at revision {Diagram.Revision} ({Diagram.Nodes.Count} nodes).";
+        Timings.Detail($"rev {Diagram.Revision}, {Diagram.Nodes.Count} nodes");
+        return Wording.DiagramStopped;
     }
 
     public DiagramRevision IngestDiscussionTopic(string label, string? parent = null, string? colorHex = null, bool isSummary = false,
@@ -718,8 +740,8 @@ sealed partial class VisualTools
     public string SetAnnotationCapture(bool enabled)
     {
         Portrait.SetAnnotationCapture(enabled);
-        return enabled ? "Resumed canvas transcript annotation capture."
-            : $"Stopped new transcript annotations. Existing {Portrait.Annotations.Count} annotation(s) remain preserved.";
+        Timings.Detail($"{Portrait.Annotations.Count} notes kept");
+        return enabled ? Wording.NotesResumed : Wording.NotesStopped;
     }
 
     public string ExportPortraitSVG()

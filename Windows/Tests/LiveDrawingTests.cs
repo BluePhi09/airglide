@@ -31,7 +31,7 @@ public class LiveDrawingTests
             session.Submit("draw what we talk about", true);
             var worker = session.Current;
             await worker.Finished();
-            Assert.Equal("Live diagram active (Live Discussion).", session.Reply?.Text);
+            Assert.Equal("Started a live diagram", session.Reply?.Text);
             var started = Assert.Single(worker.Tools.Drawings);
             Assert.Equal((LiveDrawingKind.Diagram, "Live Discussion"), (started.Kind, started.Title));
             Assert.Contains(started.Scene.Items.OfType<SceneText>(), text => text.Text == "LIVE · rev 0");
@@ -39,7 +39,7 @@ public class LiveDrawingTests
 
             session.Submit("Add to diagram: speech under voice control.", true);
             await worker.Finished();
-            Assert.Equal("Updated live diagram (rev 1, 2 nodes, 1 edges).", session.Reply?.Text);
+            Assert.Equal("Added speech under voice control", session.Reply?.Text);
             var added = Assert.Single(worker.Tools.Drawings);
             Assert.NotSame(started, added);
             Assert.Same(added, worker.Tools.Shown(LiveDrawingKind.Diagram));
@@ -82,13 +82,14 @@ public class LiveDrawingTests
                 await Allow(session, "draw a clock");
             }
             else await worker.Finished();
-            Assert.StartsWith("Drew editable clock (17 objects, 12 numerals)", session.Reply?.Text);
+            Assert.Equal("Drew a clock", session.Reply?.Text);
+            Assert.Equal(17, worker.Editor.Vector.InspectClock().IndividualObjectCount);
             var drawn = Assert.Single(worker.Tools.Drawings);
             Assert.Equal((LiveDrawingKind.Clock, "Untitled.svg*"), (drawn.Kind, drawn.Title));
             Assert.Equal(new CGSize(675, 675), drawn.Scene.Size);
 
             await Allow(session, "Set the clock to 10:10.");
-            Assert.Equal("Set clock hands (hour 305.0°, minute 60.0°, second 0.0°) · Untitled.svg*", session.Reply?.Text);
+            Assert.Equal("Set the clock to 10:10", session.Reply?.Text);
             var set = Assert.Single(worker.Tools.Drawings);
             Assert.NotSame(drawn, set);
             Assert.Equal((305, 60, 0), (Degrees(Hand(set, "hour-hand")), Degrees(Hand(set, "minute-hand")), Degrees(Hand(set, "second-hand"))));
@@ -97,7 +98,7 @@ public class LiveDrawingTests
             Assert.Equal(60, Assert.Single(worker.Tools.Drawings).Scene.Items.Count(item => item.Id?.StartsWith("tick-") == true));
 
             await Allow(session, "save the clock as meridian");
-            Assert.StartsWith("Saved Meridian.svg (675x675 pt, 77 objects, 12 numerals)", session.Reply?.Text);
+            Assert.Equal("Saved the clock as Meridian", session.Reply?.Text);
             var saved = Assert.Single(worker.Tools.Drawings);
             Assert.Equal("Meridian.svg", saved.Title);
             var ids = Regex.Matches(File.ReadAllText(Path.Combine(folder, "Meridian.svg")), "\\bid=\"([^\"]+)\"").Select(m => m.Groups[1].Value);
