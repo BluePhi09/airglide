@@ -51,44 +51,50 @@ https://github.com/user-attachments/assets/65cf0de7-9e23-48e2-8612-95cf951802ec
 
 ### windows
 
-[Airglide-Windows.zip](https://github.com/castor639/airglide/releases/download/windows-v0.1.1/Airglide-Windows.zip) is a portable build for x64 windows 10 (2004 or later) and windows 11. unzip it and run `Airglide.exe`. setup and known limits are in the [release notes](https://github.com/castor639/airglide/releases/tag/windows-v0.1.1), and the source is in [Windows](Windows). every request in these clips is spoken. the clips were recorded with 0.1.0 and earlier builds: in the charts clip the pie chart still comes out as a donut, which 0.1.1 fixes.
+[Airglide-Windows.zip](https://github.com/castor639/airglide/releases/download/windows-v0.1.1/Airglide-Windows.zip) is a portable build for x64 windows 10 (2004 or later) and windows 11. unzip it and run `Airglide.exe`. setup and known limits are in the [release notes](https://github.com/castor639/airglide/releases/tag/windows-v0.1.1), and the source is in [Windows](Windows). every request in these clips is spoken, and each clip is one continuous take at real speed, recorded with 0.1.1.
 
 the mouse pointer doesn't show in these recordings because windows hides it on a vm with no mouse attached. the clicks are real.
 
 <details>
-<summary><b>full demo</b> · about two minutes, every request spoken</summary>
+<summary><b>full demo</b> · about 68 seconds, one take at real speed, every request spoken</summary>
 
-https://github.com/user-attachments/assets/44c906f0-b98b-44d3-9dab-5b6cf0524c9f
-
-</details>
-<details>
-<summary><b>voice</b> · it answers on screen, turns the answer red, makes it bigger, clears it and opens calculator</summary>
-
-https://github.com/user-attachments/assets/b2e2a065-8037-4344-a0d5-30e4bc674a65
+VIDEO-URL-PLACEHOLDER: full demo
 
 </details>
 <details>
-<summary><b>charts</b> · a bar chart from five spoken numbers, then a pie chart, a bar chart again and a summary in notepad</summary>
+<summary><b>voice</b> · CAPTION-PLACEHOLDER</summary>
 
-https://github.com/user-attachments/assets/9af552f8-c7d0-4cfb-bc69-88f84e462108
-
-</details>
-<details>
-<summary><b>email drafts</b> · it drafts the chart to an example.com address as an unsent .eml and opens the folder in file explorer</summary>
-
-https://github.com/user-attachments/assets/1a6e8514-3721-4e1e-a36d-66f8c1a472e3
+VIDEO-URL-PLACEHOLDER: voice
 
 </details>
 <details>
-<summary><b>vector clock</b> · it sets a clock to the current time, adds fine ticks and saves it as meridian, opened in edge</summary>
+<summary><b>charts</b> · CAPTION-PLACEHOLDER</summary>
 
-https://github.com/user-attachments/assets/30b43386-9182-4a00-8805-42e29c87f1d7
+VIDEO-URL-PLACEHOLDER: charts
 
 </details>
 <details>
-<summary><b>app control</b> · it switches to edge, then calculator, and presses 7, 8, 9, asking you to approve each press</summary>
+<summary><b>email drafts</b> · CAPTION-PLACEHOLDER</summary>
 
-https://github.com/user-attachments/assets/c8e10f03-f303-41c4-b987-5f9c71821673
+VIDEO-URL-PLACEHOLDER: email drafts
+
+</details>
+<details>
+<summary><b>vector clock</b> · CAPTION-PLACEHOLDER</summary>
+
+VIDEO-URL-PLACEHOLDER: vector clock
+
+</details>
+<details>
+<summary><b>app control</b> · CAPTION-PLACEHOLDER</summary>
+
+VIDEO-URL-PLACEHOLDER: app control
+
+</details>
+<details>
+<summary><b>diagrams</b> · CAPTION-PLACEHOLDER</summary>
+
+VIDEO-URL-PLACEHOLDER: diagrams
 
 </details>
 
