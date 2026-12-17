@@ -135,6 +135,8 @@ struct BenchOptions {
     var probeOnly = false
     /// Runs entries whatever they list as needed, to record what the app sends even without a permission.
     var ignoreNeeds = false
+    /// The first item to run, counted from 0, to go on after an earlier run of the same list stopped.
+    var start = 0
     /// Steps that put the desktop in the state an entry describes in words, keyed by those words.
     var states: URL?
 
@@ -165,6 +167,7 @@ struct BenchOptions {
         only = Set((value("--bench-only") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         shots = arguments.contains("--bench-shots")
         ignoreNeeds = arguments.contains("--bench-ignore-needs")
+        start = max(0, Int(value("--bench-start") ?? "") ?? 0)
         states = value("--bench-states").map { URL(fileURLWithPath: $0) }
     }
 
@@ -341,6 +344,9 @@ struct BenchRecord: Encodable {
     var variant: Int
     var category: String?
     var skipped: String?
+    var setup_failed: String?
+    var hung: String?
+    var seconds: Double?
     var setup: [String] = []
     var front_before: String?
     var front_app: String?
@@ -450,6 +456,61 @@ final class BenchWatcher: NSObject {
     }
 }
 
+/// Holds what a bounded wait produced.
+@MainActor
+final class BenchBox<T> {
+    var value: T?
+    var done = false
+}
+
+/// Ends the run when the app stops answering: a step that takes far longer than any request may take.
+final class BenchWatchdog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var phase = "starting"
+    private var since = Date()
+    private var item: [String: String] = [:]
+    private let limit: TimeInterval
+    private let file: URL
+
+    init(limit: TimeInterval, file: URL) {
+        self.limit = limit
+        self.file = file
+        let thread = Thread { [weak self] in
+            while let self {
+                Thread.sleep(forTimeInterval: 1)
+                self.check()
+            }
+        }
+        thread.start()
+    }
+
+    func enter(_ phase: String, item: [String: String]? = nil) {
+        lock.lock()
+        self.phase = phase
+        since = Date()
+        if let item { self.item = item }
+        lock.unlock()
+    }
+
+    private func check() {
+        lock.lock()
+        let stuck = Date().timeIntervalSince(since) > limit
+        var record = item
+        let phase = self.phase
+        lock.unlock()
+        guard stuck, !record.isEmpty else { return }
+        record["hung"] = phase
+        if let line = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]),
+           let handle = try? FileHandle(forWritingTo: file) {
+            handle.seekToEndOfFile()
+            handle.write(line + Data("\n".utf8))
+            try? handle.close()
+        }
+        FileHandle.standardError.write(Data("bench: the app stopped answering during \(phase) of \(record["id"] ?? "")\n".utf8))
+        exit(3)
+    }
+}
+
 /// Runs the list and writes what the app did.
 @MainActor
 final class BenchRunner {
@@ -492,23 +553,35 @@ final class BenchRunner {
             exit(2)
         }
         let path = options.out.appendingPathComponent("observed.jsonl")
-        manager.createFile(atPath: path.path, contents: nil)
+        if options.start == 0 || !manager.fileExists(atPath: path.path) {
+            manager.createFile(atPath: path.path, contents: nil)
+        }
         observed = try? FileHandle(forWritingTo: path)
+        observed?.seekToEndOfFile()
         baseline = runningApps()
         let items = plan(list)
-        log("\(items.count) items, provider \(options.settings.provider.rawValue), "
+        let watchdog = BenchWatchdog(limit: options.timeout.inSeconds + 40, file: path)
+        log("\(items.count) items from \(options.start), provider \(options.settings.provider.rawValue), "
             + (options.speech ? "end-of-speech mode" : "finished-words mode"))
-        for (index, item) in items.enumerated() {
+        for (index, item) in items.enumerated() where index >= options.start {
             let next = index + 1 < items.count ? items[index + 1] : nil
-            let record = await run(item, keepState: next?.followUp == true)
+            let began = ContinuousClock.now
+            watchdog.enter("setup", item: ["id": item.entry.id, "said": item.line, "provider": providerName,
+                                           "mode": options.speech ? "speech" : "text", "pass": String(item.pass),
+                                           "variant": String(item.variant)])
+            var record = await run(item, keepState: next?.followUp == true, watchdog: watchdog)
+            record.seconds = ((ContinuousClock.now - began).inSeconds * 10).rounded() / 10
             if let line = try? encoder.encode(record) {
                 observed?.write(line + Data("\n".utf8))
             }
-            finishedItems += 1
-            log("\(finishedItems)/\(items.count) \(item.entry.id) [\(item.variant)] \(record.route ?? "-") "
-                + "\(record.ms["action"].map { String(format: "%.0f ms", $0) } ?? "no action") "
-                + (record.skipped ?? record.reply ?? record.error ?? record.status ?? ""))
+            finishedItems = index + 1
+            let shown = record.skipped ?? record.setup_failed ?? record.reply ?? record.error ?? record.status ?? ""
+            log("\(finishedItems)/\(items.count) \(item.entry.id) [\(item.variant)] "
+                + String(format: "%.1f s, ", record.seconds ?? 0) + "\(record.route ?? "-"), "
+                + "\(record.ms["action"].map { String(format: "first action %.0f ms", $0) } ?? "no action"), "
+                + "\(record.calls) model calls\(record.timed_out ? ", timed out" : ""): " + String(shown.prefix(100)))
         }
+        watchdog.enter("finishing", item: [:])
         try? observed?.close()
         session.stop()
         await quitLaunchedApps()
@@ -555,7 +628,10 @@ final class BenchRunner {
 
     private var skippedAfter: Set<String> = []
 
-    private func run(_ item: BenchItem, keepState: Bool) async -> BenchRecord {
+    /// Apps that did not come to the front once; later entries do not wait for them again.
+    private var unavailable: Set<String> = []
+
+    private func run(_ item: BenchItem, keepState: Bool, watchdog: BenchWatchdog) async -> BenchRecord {
         var record = BenchRecord(id: item.entry.id, said: item.line, provider: providerName,
                                  mode: options.speech ? "speech" : "text", pass: item.pass, variant: item.variant,
                                  category: item.entry.category)
@@ -574,8 +650,21 @@ final class BenchRunner {
         skippedAfter.remove(item.entry.id)
         if !item.followUp {
             session.stop()
-            await setUp(item, notes: &record.setup)
+            var notes = record.setup
+            let failed = await setUp(item, notes: &notes)
+            record.setup = notes
+            record.setup_failed = failed
         }
+        if record.setup_failed != nil {
+            skippedAfter.insert(item.entry.id)
+            if !keepState {
+                watchdog.enter("cleanup")
+                session.stop()
+                await quitLaunchedApps()
+            }
+            return record
+        }
+        watchdog.enter("request")
         record.front_before = NSWorkspace.shared.frontmostApplication?.localizedName
         let filesBefore = outputFiles()
         writeCurrent(item)
@@ -589,6 +678,8 @@ final class BenchRunner {
         } else {
             start = .now
             session.submit(item.line, spoken: true)
+            // A reply given during submit belongs to an assistant the submit may have just opened.
+            watcher.check()
         }
         await wait(from: start, watcher: watcher, record: &record)
         quiet?.cancel()
@@ -641,7 +732,8 @@ final class BenchRunner {
         record.ms["model_wait"] = modelWait(marks).map { ($0 * 10_000).rounded() / 10 }
         record.route = record.routes.first ?? quickRoute(record)
 
-        if options.shots && item.pass == 1 { shot(item) }
+        watchdog.enter("cleanup")
+        if options.shots && item.pass == 1 { await shot(item) }
         if !keepState {
             session.stop()
             await quitLaunchedApps()
@@ -756,8 +848,9 @@ final class BenchRunner {
 
     // MARK: Setting up
 
-    private func setUp(_ item: BenchItem, notes: inout [String]) async {
-        guard let setup = item.entry.setup else { return }
+    /// Puts the desktop in the state the entry asks for. Returns why it could not, when the front app is wrong.
+    private func setUp(_ item: BenchItem, notes: inout [String]) async -> String? {
+        guard let setup = item.entry.setup else { return nil }
         for name in setup.open {
             let started = await launchInBackground(name)
             if !started { notes.append("\(name) could not be started") }
@@ -767,6 +860,7 @@ final class BenchRunner {
             NSPasteboard.general.setString(selection, forType: .string)
         }
         if let front = setup.front {
+            guard !unavailable.contains(front) else { return "\(front) did not come to the front earlier in this run" }
             let isTextEdit = AppTarget.resolve("open " + front)?.bundle == "com.apple.TextEdit"
             let ok: Bool
             if isTextEdit {
@@ -774,7 +868,10 @@ final class BenchRunner {
             } else {
                 ok = await bringToFront(front)
             }
-            if !ok { notes.append("\(front) did not come to the front") }
+            if !ok {
+                unavailable.insert(front)
+                return "\(front) did not come to the front"
+            }
             if isTextEdit, let selection = setup.selection, !selection.isEmpty, !selectAll(selection) {
                 notes.append("the text could not be selected")
             }
@@ -791,6 +888,21 @@ final class BenchRunner {
             }
         }
         await pause(.milliseconds(400))
+        return nil
+    }
+
+    /// Waits for an operation at most this long. One that takes longer goes on by itself and gives nothing.
+    private func bounded<T>(_ seconds: Double, _ operation: @escaping @MainActor () async -> T) async -> T? {
+        let box = BenchBox<T>()
+        Task { @MainActor in
+            box.value = await operation()
+            box.done = true
+        }
+        let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1000))
+        while !box.done && ContinuousClock.now < deadline {
+            await pause(.milliseconds(20))
+        }
+        return box.value
     }
 
     private lazy var states: [String: [BenchStep]] = {
@@ -815,7 +927,8 @@ final class BenchRunner {
         if let page = step.page, let folder = options.states?.deletingLastPathComponent(),
            let front = NSWorkspace.shared.frontmostApplication, let app = front.bundleURL {
             let url = folder.appendingPathComponent(page)
-            if (try? await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init())) == nil {
+            let opened = await bounded(8) { (try? await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init())) != nil }
+            if opened != true {
                 notes.append("could not open \(page)")
             }
             await pause(.milliseconds(1500))
@@ -825,12 +938,13 @@ final class BenchRunner {
 
     private func bringToFront(_ name: String) async -> Bool {
         guard let target = AppTarget.resolve("open " + name) else { return false }
-        _ = try? await target.open(display: session.desktop)
+        let display = session.desktop
+        _ = await bounded(8) { _ = try? await target.open(display: display) }
         return await waitForFront(bundle: target.bundle, window: target.bundle != "com.apple.finder")
     }
 
     private func waitForFront(bundle: String, window: Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(6)
         while ContinuousClock.now < deadline {
             let state = Workspace(session.desktop)
             if state.frontBundle == bundle && (!window || state.windows.contains { $0.pid == state.front }) {
@@ -849,7 +963,7 @@ final class BenchRunner {
         let file = folder.appendingPathComponent("\(item.entry.id)-\(scratch).txt")
         guard (try? Data(text.utf8).write(to: file)) != nil,
               let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else { return false }
-        _ = try? await NSWorkspace.shared.open([file], withApplicationAt: app, configuration: .init())
+        _ = await bounded(8) { _ = try? await NSWorkspace.shared.open([file], withApplicationAt: app, configuration: .init()) }
         return await waitForFront(bundle: "com.apple.TextEdit", window: true)
     }
 
@@ -896,7 +1010,7 @@ final class BenchRunner {
         else { return false }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
-        return (try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)) != nil
+        return await bounded(8) { (try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)) != nil } == true
     }
 
     // MARK: Cleaning up
@@ -950,7 +1064,7 @@ final class BenchRunner {
         try? JSONEncoder().encode(current).write(to: options.out.appendingPathComponent("current.json"))
     }
 
-    private func shot(_ item: BenchItem) {
+    private func shot(_ item: BenchItem) async {
         let folder = options.out.appendingPathComponent("shots", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let task = Process()
@@ -958,19 +1072,25 @@ final class BenchRunner {
         let name = String(format: "%03d", finishedItems + 1) + "-\(item.entry.id)-\(item.variant).jpg"
         task.arguments = ["-x", "-t", "jpg", folder.appendingPathComponent(name).path]
         try? task.run()
-        task.waitUntilExit()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while task.isRunning && ContinuousClock.now < deadline { await pause(.milliseconds(20)) }
+        if task.isRunning { task.terminate() }
     }
 
     private func probe() async -> BenchPermissions {
         let parent = getppid()
-        var screenshot: String
-        do {
-            let image = try await session.desktop.screenshot()
-            screenshot = "\(image.jpeg.count) bytes, \(Set(image.pixels).count) gray levels"
-            if options.shots { try? image.jpeg.write(to: options.out.appendingPathComponent("probe-screenshot.jpg")) }
-        } catch {
-            screenshot = "failed: " + error.localizedDescription
-        }
+        let display = session.desktop
+        let shots = options.shots
+        let folder = options.out
+        let screenshot = await bounded(10) { () -> String in
+            do {
+                let image = try await display.screenshot()
+                if shots { try? image.jpeg.write(to: folder.appendingPathComponent("probe-screenshot.jpg")) }
+                return "\(image.jpeg.count) bytes, \(Set(image.pixels).count) gray levels"
+            } catch {
+                return "failed: " + error.localizedDescription
+            }
+        } ?? "did not finish in 10 seconds"
         let microphone: String
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: microphone = "authorized"

@@ -29,7 +29,11 @@ def load_list(path):
 
 def read_lines(path):
     with open(path) as handle:
-        return [json.loads(line) for line in handle if line.strip()]
+        rows = [json.loads(line) for line in handle if line.strip()]
+    for row in rows:
+        row["pass"] = int(row.get("pass", 1))
+        row["variant"] = int(row.get("variant", 0))
+    return rows
 
 
 def same(a, b):
@@ -92,6 +96,10 @@ def checks(expect, obs):
 def judge(entry, obs):
     if obs.get("skipped"):
         return "SKIPPED", obs["skipped"]
+    if obs.get("hung"):
+        return "NOT DONE", "the app stopped answering during " + obs["hung"]
+    if obs.get("setup_failed"):
+        return "NOT DONE", "set-up failed: " + obs["setup_failed"]
     if obs.get("submitted_text") is None:
         return "NOT DONE", "never submitted: " + "; ".join(obs.get("setup") or []) + " " + (obs.get("status") or "")
     expect = entry.get("expect") or {}
